@@ -1,0 +1,66 @@
+# pidin captures
+
+Real `pidin` output from QNX OS 8.0, x86_64, QEMU image built with `mkqnximage`, user root. One directory per scenario in `demo/README.md`, plus `baseline-idle`.
+
+| File | Command on the target |
+|---|---|
+| `threads.txt` | `pidin -F "%a %b %N %h %J %B"` |
+| `threads-v.txt` | `pidin -v -F "%a %b %N %h %J %B"` |
+| `channels.txt` | `pidin channels` |
+| `fds.txt` | `timeout 5 pidin fds` |
+| `EXPECTED.md` | Verdict, cycle, victims |
+
+- One sample per directory. Each file comes from a separate `pidin` run: the `pidin` pid differs between files.
+- Reduced with `scripts/reduce_capture.py`: header and whole process blocks, bytes unchanged. Kept: `procnto-smp-instr`, `pidin`, the demo processes.
+- `baseline-idle`: idle system, no demos, system processes chosen with `--keep` for edge cases. No `threads-v.txt`.
+
+## threads.txt
+
+- One header line. Lines are 96 characters, padded with spaces.
+- Blocked starts at column 69 and can run past column 96: MUTEX with `-v` is 102 characters.
+- Thread names are cut to 20 characters, keeping the end: `worker-ba-0123456789abcdefghij` shows as `0123456789abcdefghij`, `Entropy Collection Thread` as `py Collection Thread`. With `%40h` both show in full.
+- `-F` copies other characters: `"%a|%b|%N|%h|%J|%B"` puts `|` between the padded fields. `%40N` and `%40h` widen the columns.
+- A thread without a name shows its tid.
+
+| State | Blocked | With `-v` |
+|---|---|---|
+| RECEIVE | chid: `1` | Same |
+| REPLY | Server pid: `6524951` | `config-srv(6524951) 2s-1-1s` |
+| SEND | Server pid: `6508566` | `audio-srv(6508566) 1s-1-1s` |
+| MUTEX | `(0x560d0cb010) 7000086-03 #0` | `(0x560d0cb010) self(7000086)-03 #0` |
+| JOIN | tid: `2` | Same |
+| CONDVAR | `(0x3f5e40234c)` | Not captured |
+| SEM | `3f5e55f1d8` | Not captured |
+
+- SEND and REPLY with `-v`: `name(pid) coid-chid-scoid`. A trailing `s` marks a side-channel coid or scoid.
+- MUTEX: mutex address, owner `pid-tid` with the tid padded to two digits, then `#0` in every capture (meaning not checked). With `-v` the owner pid is `self(pid)` when it is the same process.
+- In the demo rows, `-v` changes Blocked only for SEND, REPLY and MUTEX. The line count does not change.
+- RECEIVE can have an empty Blocked: seen on `pipe` threads, in the default format and once with `-v`. Not in these files.
+
+## channels.txt and fds.txt
+
+- Channels made by `name_attach(NULL, …)`: flags `0000004a`, that is `_NTO_CHF_UNBLOCK | _NTO_CHF_DISCONNECT | _NTO_CHF_COID_DISCONNECT`.
+- The chid is hex in `channels.txt` (`0000000a` is 10) and decimal in Blocked.
+- msg-deadlock: audio-srv chid 1 has `SendQ 1` (config-srv) and `ReplyQ 1` (demo-client).
+- Processes started from `/tmp/ipcd` show as `tmp/ipcd/audio-srv`, without the leading `/`.
+- A `name_open()` connection is a side channel: `2s 6524951 <config-srv>:1`, that is fd, server pid, `<name>:chid`.
+
+## Target behaviour
+
+- `name_attach()` works as root. The names appear in `/dev/name/local/`.
+- `name_open()` sends no message to the server: neither server logged a system-range message. A probe that sent `_IO_CONNECT` explicitly was logged.
+- `pidin fds` during msg-deadlock and mixed-deadlock exits 0 under `timeout 5`, with full output. Not tested: a deadlocked server reached through ordinary fds.
+- `slay` with SIGTERM does not end a process whose only thread is REPLY-blocked on a channel with `_NTO_CHF_UNBLOCK`. The signal stays pending and the server channel gets a pulse (`PulseQ 1`).
+  - msg-deadlock: demo-client and audio-srv survive until config-srv, the thread in SEND, is slain. Then all three exit.
+  - mixed-deadlock: config-srv and demo-client survive. Slaying audio-srv, which has a thread in RECEIVE, ends all three.
+- `scripts/scenario.sh stop` slays config-srv, audio-srv, demo-client and mutex-demo in this order. It left no demo process in any scenario. No VM restart was needed.
+- `slay` queries before acting when several processes match (`use slay`): scripts pass `-f -Q`. It exits 0 also when nothing matches.
+- `timeout` is toybox 0.8.11. It exits 124 on timeout.
+- `/tmp` links to `/data/var/tmp` on disk: `/tmp/ipcd` survives a VM restart.
+
+## SSH
+
+- The remote `/bin/sh` is ksh. Its predefined aliases include `stop` and `suspend`: they cannot be function names.
+- With `set -u`, an empty `"$@"` is an error: use `${1+"$@"}`.
+- Detached start needs stdin, stdout and stderr redirected. Then `nohup cmd … &`, `cmd … &` and `on -d cmd …` all return at once.
+- Without redirections, `nohup cmd &` and `on -d cmd` keep the SSH session open. The command survives when the session is killed.
