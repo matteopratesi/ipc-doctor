@@ -19,6 +19,6 @@ Programs for QNX OS 8.0 that put the target in a known state. The deadlocks are 
 | `mutex-deadlock` | `mutex-demo` | Two threads in MUTEX, each owning the other's mutex. Main thread in JOIN. |
 | `mixed-deadlock` | `audio-srv --threads 3 --lock-across-send`, `config-srv --mode buggy`, `demo-client play-hires` | Client REPLY on audio-srv. One audio-srv thread holds the lock and is REPLY on config-srv. config-srv REPLY on audio-srv. A second audio-srv thread in MUTEX on the first, the third in RECEIVE. |
 
-`scenario.sh` returns when the state is reached and prints the demo threads. `stop` sends SIGTERM, then SIGKILL, to `config-srv`, `audio-srv`, `demo-client` and `mutex-demo`, in this order.
+`scenario.sh` waits for the state in the table, then prints the demo threads. It fails if the state is not reached. `stop` sends SIGTERM, then SIGKILL, to `config-srv`, `audio-srv`, `demo-client` and `mutex-demo`, in this order.
 
 The scripts read `IPCD_SSH`, `IPCD_REMOTE_DIR` and `QNX_ENV`; defaults in `scripts/env.sh`.

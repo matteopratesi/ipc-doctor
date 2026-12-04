@@ -19,7 +19,6 @@
 static int chid;
 static bool lock_across_send;
 
-/* Device state. */
 static pthread_mutex_t dev_lock = PTHREAD_MUTEX_INITIALIZER;
 static int dev_rate = IPCD_RATE;
 static const int dev_max_rate = IPCD_RATE_HIRES;

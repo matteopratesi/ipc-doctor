@@ -81,8 +81,8 @@ wait_states() {
   done
 }
 
-# config-srv goes first: in msg-deadlock it is the only one in SEND, and the
-# others cannot exit until it does.
+# A thread REPLY-blocked on a demo server keeps the signal pending until the
+# server replies or exits: every demo gets the signal before the wait.
 stop_demos() {
   for sig in TERM KILL; do
     for prog in config-srv audio-srv demo-client mutex-demo; do
