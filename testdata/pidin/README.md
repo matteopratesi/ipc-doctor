@@ -8,8 +8,8 @@ Real `pidin` output from QNX OS 8.0, x86_64, QEMU image built with `mkqnximage`,
 | `threads-v.txt` | `pidin -v -F "%a %b %N %h %J %B"` |
 | `channels.txt` | `pidin channels` |
 | `fds.txt` | `timeout 5 pidin fds` |
-| `EXPECTED.md` | Verdict, cycle, victims |
 
+- `EXPECTED.md`: verdict, cycle and victims.
 - One sample per directory. Each file comes from a separate `pidin` run: the `pidin` pid differs between files.
 - Reduced with `scripts/reduce_capture.py`: header and whole process blocks, bytes unchanged. Kept: `procnto-smp-instr`, `pidin`, the demo processes.
 - `baseline-idle`: idle system, no demos, system processes chosen with `--keep` for edge cases. No `threads-v.txt`.
@@ -17,7 +17,9 @@ Real `pidin` output from QNX OS 8.0, x86_64, QEMU image built with `mkqnximage`,
 ## threads.txt
 
 - One header line. Lines are 96 characters, padded with spaces.
-- Blocked starts at column 69 and can run past column 96: MUTEX with `-v` is 102 characters.
+- The pid column is 8 characters wide. Pids reached 8 digits after many demo runs: the line then starts with a digit.
+- Blocked starts at column 69 and is 28 characters wide. Without `-v`, longer values are cut: with an 8-digit pid, MUTEX shows `(0x4b05a42010) 11272214-03 #`. `%40B` shows the `#0`. Not in these files.
+- With `-v`, Blocked is not cut: MUTEX lines are 102 characters.
 - Thread names are cut to 20 characters, keeping the end: `worker-ba-0123456789abcdefghij` shows as `0123456789abcdefghij`, `Entropy Collection Thread` as `py Collection Thread`. With `%40h` both show in full.
 - `-F` copies other characters: `"%a|%b|%N|%h|%J|%B"` puts `|` between the padded fields. `%40N` and `%40h` widen the columns.
 - A thread without a name shows its tid.
@@ -53,7 +55,7 @@ Real `pidin` output from QNX OS 8.0, x86_64, QEMU image built with `mkqnximage`,
 - `slay` with SIGTERM does not end a process whose only thread is REPLY-blocked on a channel with `_NTO_CHF_UNBLOCK`. The signal stays pending and the server channel gets a pulse (`PulseQ 1`).
   - msg-deadlock: demo-client and audio-srv survive until config-srv, the thread in SEND, is slain. Then all three exit.
   - mixed-deadlock: config-srv and demo-client survive. Slaying audio-srv, which has a thread in RECEIVE, ends all three.
-- `scripts/scenario.sh stop` slays config-srv, audio-srv, demo-client and mutex-demo in this order. It left no demo process in any scenario. No VM restart was needed.
+- `scripts/scenario.sh stop` slays config-srv, audio-srv, demo-client and mutex-demo in this order. It left no demo process in any scenario.
 - `slay` queries before acting when several processes match (`use slay`): scripts pass `-f -Q`. It exits 0 also when nothing matches.
 - `timeout` is toybox 0.8.11. It exits 124 on timeout.
 - `/tmp` links to `/data/var/tmp` on disk: `/tmp/ipcd` survives a VM restart.
