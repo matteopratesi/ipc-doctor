@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+# Sourced by the other scripts. Each variable can be set in the environment.
+#
+# IPCD_SSH         command that runs its arguments as a shell command on the target
+# IPCD_REMOTE_DIR  directory for the demo binaries and logs on the target
+# QNX_ENV          QNX SDP environment script
+
+IPCD_SSH=${IPCD_SSH:-$HOME/qnx-vm/vm-ssh.sh}
+IPCD_REMOTE_DIR=${IPCD_REMOTE_DIR:-/tmp/ipcd}
+QNX_ENV=${QNX_ENV:-$HOME/qnx800/qnxsdp-env.sh}
+
+IPCD_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+IPCD_BUILD_DIR=$IPCD_ROOT/demo/build/x86_64
+IPCD_PROGRAMS=(audio-srv config-srv demo-client mutex-demo)
+
+ipcd_die() {
+  printf '%s: %s\n' "${0##*/}" "$*" >&2
+  exit 1
+}
+
+# The remote directory ends up in remote shell commands: allow only plain paths.
+[[ $IPCD_REMOTE_DIR =~ ^/[A-Za-z0-9._/-]+$ && $IPCD_REMOTE_DIR != *..* ]] ||
+  ipcd_die "IPCD_REMOTE_DIR must be an absolute path of [A-Za-z0-9._/-]: $IPCD_REMOTE_DIR"
+
+ipcd_remote() {
+  "$IPCD_SSH" "$@" </dev/null
+}
