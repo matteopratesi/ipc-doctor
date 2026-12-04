@@ -4,7 +4,7 @@
 CC = qcc
 CFLAGS = -Vgcc_ntox86_64 -Wall -Wextra -g -O0
 OUT = build/x86_64
-PROGRAMS = audio-srv config-srv demo-client
+PROGRAMS = audio-srv config-srv demo-client mutex-demo
 HEADERS = ipcd_common.h ipcd_proto.h
 
 all: $(addprefix $(OUT)/,$(PROGRAMS))
