@@ -1,0 +1,16 @@
+language: en-US
+reviews:
+  profile: assertive
+  path_filters:
+    - "!testdata/**"
+    - "!src/main/resources/web/vendor/**"
+    - "!gradle/wrapper/**"
+    - "!gradlew"
+    - "!gradlew.bat"
+  path_instructions:
+    - path: "**/*.md"
+      instructions: "Report only factual errors, such as wrong commands, paths or options, or false statements. Do not ask for more documentation. Do not suggest wording, formatting or style changes."
+    - path: "demo/**"
+      instructions: "C for QNX OS 8.0, built with qcc. The deadlocks caused by config-srv --mode buggy, audio-srv --lock-across-send and mutex-demo are intentional fixtures for the host tool: do not report them. Review everything else strictly: correctness, error handling, races, and anything that makes a scenario non-deterministic."
+    - path: "scripts/**"
+      instructions: "Bash and Python on a Linux host that drive a QNX OS 8.0 QEMU target over SSH. Review strictly: correctness, error handling, quoting, set -euo pipefail, handling of untrusted input and of output read from the target. Flag hard-coded personal paths and anything that could copy QNX SDP files into the repository."
