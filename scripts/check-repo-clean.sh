@@ -84,6 +84,7 @@ while IFS=$'\t' read -r -d '' meta path; do
     fi
   done
 done < <(entries "$@")
+wait "$!" || { echo "check-repo-clean: cannot list the files" >&2; exit 2; }
 
 if ((failed)); then
   echo "check-repo-clean: FAILED" >&2
