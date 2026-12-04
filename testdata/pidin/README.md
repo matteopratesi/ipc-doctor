@@ -18,8 +18,9 @@ Real `pidin` output from QNX OS 8.0, x86_64, QEMU image built with `mkqnximage`,
 
 - One header line. Lines are 96 characters, padded with spaces.
 - The pid column is 8 characters wide. Pids reached 8 digits after many demo runs: the line then starts with a digit.
-- Blocked starts at column 69 and is 28 characters wide. Without `-v`, longer values are cut: with an 8-digit pid, MUTEX shows `(0x4b05a42010) 11272214-03 #`. `%40B` shows the `#0`. Not in these files.
-- With `-v`, Blocked is not cut: MUTEX lines are 102 characters.
+- Blocked starts at column 69 and is 28 characters wide.
+- Without `-v`, a longer MUTEX value loses its end: with an 8-digit pid it shows `(0x4b05a42010) 11272214-03 #`. `%40B` shows the `#0`. Not in these files.
+- With `-v`, MUTEX is not cut: its lines are 102 characters.
 - Thread names are cut to 20 characters, keeping the end: `worker-ba-0123456789abcdefghij` shows as `0123456789abcdefghij`, `Entropy Collection Thread` as `py Collection Thread`. With `%40h` both show in full.
 - `-F` copies other characters: `"%a|%b|%N|%h|%J|%B"` puts `|` between the padded fields. `%40N` and `%40h` widen the columns.
 - A thread without a name shows its tid.
