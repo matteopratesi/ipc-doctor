@@ -2,6 +2,9 @@
 package io.github.matteopratesi.ipcdoctor.cli
 
 import io.github.matteopratesi.ipcdoctor.graph.Explainer
+import io.github.matteopratesi.ipcdoctor.graph.Report
+import io.github.matteopratesi.ipcdoctor.graph.Verdict
+import io.github.matteopratesi.ipcdoctor.graph.reportJson
 import io.github.matteopratesi.ipcdoctor.pidin.CaptureDir
 import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayOutputStream
@@ -63,6 +66,19 @@ class LargeCheckTest {
         assertEquals(Exit(2, "", "ipcdoctor: output of endless larger than ${CaptureDir.MAX_BYTES} bytes\n"), result)
     }
 
+    @Test
+    fun outOfMemory() {
+        writeCapture(CaptureDir.MAX_BYTES)
+        val file = Files.writeString(dir.resolve("report.json"), "{\"verdict\": \"DEADLOCK\"}\n")
+        val result = java(SMALL_HEAP, "--from", "$dir", "--report", "$file")
+        // The old report would read as the result of this check.
+        assertEquals(Exit(2, "", "ipcdoctor: out of memory\n"), result)
+        val report = reportJson.decodeFromString(Report.serializer(), Files.readString(file))
+        val error = Report(verdict = Verdict.ERROR, samples = report.samples, confirmAfter = 1, error = "out of memory")
+        assertEquals(error, report)
+        assertTrue(report.samples in 0..1, "${report.samples}")
+    }
+
     // [size] bytes of thread list: the header, the threads of the server up to half of it, those of
     // the client, then blank lines. The other two files have only their header. Returns the threads.
     private fun writeCapture(size: Int): Int {
@@ -110,13 +126,15 @@ class LargeCheckTest {
         return file
     }
 
+    private fun ipcdoctor(vararg args: String): Exit = java(HEAP, *args)
+
     // Standard output and error go to files: the wait has a bound and needs no reader.
-    private fun ipcdoctor(vararg args: String): Exit {
+    private fun java(heap: String, vararg args: String): Exit {
         val java = Path.of(System.getProperty("java.home"), "bin", "java").toString()
         val classpath = System.getProperty("java.class.path")
         val out = dir.resolve("out.txt")
         val err = dir.resolve("err.txt")
-        val builder = ProcessBuilder(listOf(java, HEAP, "-cp", classpath, MAIN, "check") + args)
+        val builder = ProcessBuilder(listOf(java, heap, "-cp", classpath, MAIN, "check") + args)
             .redirectOutput(out.toFile())
             .redirectError(err.toFile())
         // They would add lines to stderr.
@@ -133,6 +151,7 @@ class LargeCheckTest {
 
     private companion object {
         const val HEAP = "-Xmx256m"
+        const val SMALL_HEAP = "-Xmx16m"
         const val MAIN = "io.github.matteopratesi.ipcdoctor.cli.MainKt"
         const val WAIT_SECONDS = 120L
         const val MARKER_ROOM = 8192

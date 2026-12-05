@@ -18,6 +18,8 @@ import com.github.ajalt.clikt.parameters.types.choice
 import com.github.ajalt.clikt.parameters.types.int
 import com.github.ajalt.clikt.parameters.types.restrictTo
 import io.github.matteopratesi.ipcdoctor.collect.CaptureDirSource
+import io.github.matteopratesi.ipcdoctor.collect.Sample
+import io.github.matteopratesi.ipcdoctor.collect.SampleSource
 import io.github.matteopratesi.ipcdoctor.collect.SshCommand
 import io.github.matteopratesi.ipcdoctor.collect.runCheck
 import io.github.matteopratesi.ipcdoctor.graph.Explainer
@@ -72,6 +74,9 @@ internal class CheckCommand(private val out: PrintStream, private val host: Host
         help = "Also write the JSON report to this file, in an existing directory",
     ).path()
 
+    // Samples read, for a check that runs out of memory before its report.
+    private var samplesRead = 0
+
     override fun help(context: Context): String =
         "Looks for deadlocks on a target over ssh, through an executable, or in saved captures."
 
@@ -79,13 +84,19 @@ internal class CheckCommand(private val out: PrintStream, private val host: Host
         // With the context of this command, the usage printed is that of check.
         usageProblem()?.let { throw UsageError(it).apply { context = currentContext } }
         val gate = ShutdownGate()
-        val report = if (from.isEmpty()) {
-            live(gate)
-        } else {
-            host.onShutdown(gate::close)
-            runCheck(CaptureDirSource(from), from.size, 0) {}
+        val status = try {
+            val report = if (from.isEmpty()) {
+                live(gate)
+            } else {
+                host.onShutdown(gate::close)
+                runCheck(counted(CaptureDirSource(from)), from.size, 0) {}
+            }
+            gate.write { output(report, gate) } ?: EXIT_ERROR
+        } catch (ignored: OutOfMemoryError) {
+            // The stack is unwound: what the check held can be collected.
+            outOfMemory(gate)
         }
-        throw ProgramResult(gate.write { output(report, gate) } ?: EXIT_ERROR)
+        throw ProgramResult(status)
     }
 
     // Once the JVM shuts down, nothing more is written, then the child in progress is stopped.
@@ -95,7 +106,29 @@ internal class CheckCommand(private val out: PrintStream, private val host: Host
             target.close()
         }
         val interval = (intervalMs ?: DEFAULT_INTERVAL_MS).toLong()
-        runCheck(transport.collector(target), samples ?: DEFAULT_SAMPLES, interval, host.pause)
+        runCheck(counted(transport.collector(target)), samples ?: DEFAULT_SAMPLES, interval, host.pause)
+    }
+
+    private fun counted(source: SampleSource) = SampleSource { seq ->
+        source.sample(seq).also { if (it is Sample.Taken) samplesRead++ }
+    }
+
+    // Only the line on standard error, and the report file says so, if it was asked for and can be
+    // written. Standard output is left as it is.
+    private fun outOfMemory(gate: ShutdownGate): Int {
+        echo("$PROGRAM: $OUT_OF_MEMORY", err = true)
+        val report = Report(
+            verdict = Verdict.ERROR,
+            samples = samplesRead,
+            confirmAfter = if (from.isEmpty()) samples ?: DEFAULT_SAMPLES else from.size,
+            error = OUT_OF_MEMORY,
+        )
+        try {
+            reportFile?.let { file -> gate.write { ReportFile.write(file, gate) { json(it, report) } } }
+        } catch (ignored: OutOfMemoryError) {
+            // The report file is left as it was.
+        }
+        return EXIT_ERROR
     }
 
     private fun usageProblem(): String? {

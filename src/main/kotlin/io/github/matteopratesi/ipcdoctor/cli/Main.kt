@@ -23,14 +23,16 @@ internal const val EXIT_DEADLOCK = 1
 // Any error. 1 is kept for the check command: a deadlock was found.
 internal const val EXIT_ERROR = 2
 
+internal const val OUT_OF_MEMORY = "out of memory"
+
 // A constant, so that printing it does not build a string.
-private const val OUT_OF_MEMORY = "$PROGRAM: out of memory"
+private const val OUT_OF_MEMORY_LINE = "$PROGRAM: $OUT_OF_MEMORY"
 
 fun main(args: Array<String>) {
     // A JVM that dies of an exception exits with 1, which would read as a deadlock found.
     Thread.setDefaultUncaughtExceptionHandler { _, e ->
         if (e is OutOfMemoryError) {
-            System.err.println(OUT_OF_MEMORY)
+            System.err.println(OUT_OF_MEMORY_LINE)
         } else {
             System.err.println("$PROGRAM: internal error: $e")
             System.err.print(e.stackTraceToString())
