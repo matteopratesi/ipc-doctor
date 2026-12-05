@@ -53,6 +53,8 @@ start() {
   prog=$1
   shift
   [ -x "$dir/$prog" ] || fail "$dir/$prog missing: run scripts/deploy-demo.sh"
+  # A new log file: the write does not follow an entry already in $dir.
+  rm -f "$dir/$prog.log" || fail "cannot remove $dir/$prog.log"
   nohup "$dir/$prog" ${1+"$@"} >"$dir/$prog.log" 2>&1 </dev/null &
 }
 

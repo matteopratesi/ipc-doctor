@@ -41,47 +41,87 @@ IPCD_REMOTE_DIR=${IPCD_REMOTE_DIR%/}
 unset ipcd_path_re ipcd_dots_re
 
 # Remote shell script, run with sh -s, that exits with 1 unless no other user
-# can change what is written to IPCD_REMOTE_DIR as root. It must be a directory, not a symlink,
-# not writable by group or others. Every path entry up to /, along the path as
-# given and along the resolved one, must belong to root or to the SSH user.
-# Those directories must not be writable by group or others unless sticky,
-# like /tmp. Symlinks on the path, like /tmp on the QNX image, are allowed.
+# can change what is written to IPCD_REMOTE_DIR as root. It walks the path
+# from /, one entry at a time, and follows each symlink by hand: the symlink
+# must point to an absolute path without .., and the walk starts again from /
+# along that path. Every entry met, symlinks included, must belong to root or
+# to the SSH user. Directories must not be writable by group or others unless
+# sticky, like /tmp; the last one must not be writable by them at all. A
+# symlink must not be in a directory that group or others can write, even a
+# sticky one: on QNX 8.0 other users can remove or rename a root symlink in
+# /tmp. With IPCD_CREATE=1 in its environment it creates a missing directory
+# with mode 755, after the directory that holds it has passed the checks.
 ipcd_dir_check="d='$IPCD_REMOTE_DIR'
 $(
   cat <<'EOF'
 uid=$(id -u) || exit 1
 dir_bad() {
-  echo "$d is not safe to write as root: $* (scripts/deploy-demo.sh creates it)" >&2
+  echo "refusing $d: $*" >&2
   exit 1
 }
-# $1: path entry, $2: 1 for the directory itself. ls -ldn does not follow a
-# symlink in the last entry.
+# $1: path entry, $2: 1 for the last directory. ls -ldn does not follow a
+# symlink in the last entry. Sets shared to 1 for a sticky directory that
+# group or others can write.
 dir_entry() {
   info=$(ls -ldn "$1") || exit 1
   mode=${info%% *}
   owner=$(printf '%s\n' "$info" | awk '{ print $3 }')
   [ "$owner" = 0 ] || [ "$owner" = "$uid" ] || dir_bad "$1 belongs to uid $owner"
+  shared=
   case $mode in
     l*) ;;
     ?????w????* | ????????w?*)
-      [ "$2" != 1 ] || dir_bad "it is writable by group or others"
+      [ "$2" != 1 ] || dir_bad "$1 is writable by group or others"
       case $mode in
-        ?????????[tT]*) ;;
+        ?????????[tT]*) shared=1 ;;
         *) dir_bad "$1 is writable by group or others and not sticky" ;;
       esac
       ;;
   esac
 }
-[ -d "$d" ] && [ ! -L "$d" ] || dir_bad "not a directory"
-real=$(cd -P "$d" && pwd -P) || exit 1
-for full in "$d" "$real"; do
-  p=$full
-  while [ -n "$p" ]; do
-    if [ "$p" = "$full" ]; then dir_entry "$p" 1; else dir_entry "$p"; fi
-    p=${p%/*}
-  done
-  dir_entry /
+dir_entry /
+root_shared=$shared
+cur=
+cur_shared=$root_shared
+todo=${d#/}
+hops=0
+while [ -n "$todo" ]; do
+  name=${todo%%/*}
+  case $todo in
+    */*) todo=${todo#*/} ;;
+    *) todo= ;;
+  esac
+  case $name in
+    '' | .) continue ;;
+    ..) dir_bad "a symlink target goes through .." ;;
+  esac
+  p=$cur/$name
+  if [ ! -L "$p" ] && [ ! -e "$p" ]; then
+    [ "${IPCD_CREATE-}" = 1 ] || dir_bad "$p does not exist, scripts/deploy-demo.sh creates it"
+    mkdir -m 755 "$p" || exit 1
+  fi
+  dir_entry "$p"
+  if [ -L "$p" ]; then
+    [ -z "$cur_shared" ] || dir_bad "$p is a symlink in a directory that group or others can write"
+    # The . keeps any newline at the end of the target, which $( ) would drop.
+    target=$(readlink "$p" && echo .) || exit 1
+    target=${target%?.}
+    case $target in
+      /*) ;;
+      *) dir_bad "$p points to a relative path" ;;
+    esac
+    hops=$((hops + 1))
+    [ "$hops" -le 16 ] || dir_bad "too many symlinks"
+    todo=${target#/}${todo:+/$todo}
+    cur=
+    cur_shared=$root_shared
+  else
+    [ -d "$p" ] || dir_bad "$p is not a directory"
+    cur=$p
+    cur_shared=$shared
+  fi
 done
+dir_entry "${cur:-/}" 1
 EOF
 )"
 

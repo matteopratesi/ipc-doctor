@@ -11,7 +11,8 @@ for prog in "${IPCD_PROGRAMS[@]}"; do
   [[ -f $IPCD_BUILD_DIR/$prog ]] || ipcd_die "missing $IPCD_BUILD_DIR/$prog: run scripts/build-demo.sh"
 done
 
-ipcd_ssh "mkdir -p '$IPCD_REMOTE_DIR' && sh -s" <<<"$ipcd_dir_check"
+# Checks the path to IPCD_REMOTE_DIR and creates the directories missing on it.
+ipcd_ssh "IPCD_CREATE=1 sh -s" <<<"$ipcd_dir_check"
 
 # mktemp creates the staging file and fails on an existing entry, so the write
 # cannot follow a planted symlink.

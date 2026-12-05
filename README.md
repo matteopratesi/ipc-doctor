@@ -66,6 +66,8 @@ Environment variables read by the scripts:
 | `IPCD_REMOTE_DIR` | `/tmp/ipcd` | Directory on the target for the programs and their logs |
 | `QNX_ENV` | `$HOME/qnx800/qnxsdp-env.sh` | QNX SDP environment script |
 
+The scripts write to `IPCD_REMOTE_DIR` as root, so they refuse a path that another user could change. They walk the path from `/` and follow each symlink on it, walking its target from `/` too. Every directory and symlink met must belong to root or to the SSH user. Directories must not be writable by group or others unless sticky, like `/tmp`; `IPCD_REMOTE_DIR` itself must not be writable by them at all. Symlinks must point to absolute paths without `..`, and must not be in a directory that group or others can write, even a sticky one: on QNX 8.0 other users can remove or rename a root symlink in `/tmp`. `scripts/deploy-demo.sh` creates missing directories with mode 755.
+
 Exit status of the scripts: 0 success, 1 failure, 2 usage error or invalid variable.
 
 ## Repository layout
