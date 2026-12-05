@@ -31,8 +31,21 @@ class ProcessTransportTest {
         for (program in listOf("/nonexistent/x", "$plain", "$dir")) {
             val result = ProcessTransport(listOf(program)).run("x", LIMITS)
             assertTrue(result is TransportResult.NotStarted, "$program: $result")
+            // The text of the error, in the language of the machine.
             assertTrue(result.reason.isNotEmpty())
+            assertTrue(result.reason.none { it.isDigit() }, result.reason)
         }
+    }
+
+    @Test
+    fun reasonOfAFailedStart() {
+        val reasons = mapOf(
+            "error=2, No such file or directory" to "No such file or directory",
+            "Exec failed, error: 13 (Permission denied) " to "Permission denied",
+            "Exec failed, error: 2 (No such file (or directory))" to "No such file (or directory)",
+            "posix_spawn failed" to "posix_spawn failed",
+        )
+        for ((message, reason) in reasons) assertEquals(reason, startFailure(message))
     }
 
     @Test

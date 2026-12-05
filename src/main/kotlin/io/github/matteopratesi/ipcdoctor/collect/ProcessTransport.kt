@@ -60,15 +60,9 @@ class ProcessTransport(private val argv: List<String>) : Transport {
             try {
                 Start.Running(ProcessBuilder(command).start().also { current = it })
             } catch (e: IOException) {
-                Start.Failed(startReason(e))
+                Start.Failed(startFailure(e.cause?.message ?: e.message ?: "cannot run"))
             }
         }
-    }
-
-    // "Cannot run program "x": error=2, No such file or directory": the part after the error number.
-    private fun startReason(e: IOException): String {
-        val message = e.cause?.message ?: e.message ?: "cannot run"
-        return if (message.startsWith("error=")) message.substringAfter(", ") else message
     }
 
     private sealed interface Start {
@@ -77,6 +71,20 @@ class ProcessTransport(private val argv: List<String>) : Transport {
         data class Failed(val reason: String) : Start
 
         data object Closed : Start
+    }
+}
+
+/**
+ * The text of the error number in the message of a failed start, which JDKs write as
+ * "error=2, No such file or directory" or "Exec failed, error: 2 (No such file or directory)".
+ * Any other message whole. Spaces around it are left out.
+ */
+internal fun startFailure(message: String): String {
+    val text = message.trim()
+    return when {
+        text.startsWith("error=") -> text.substringAfter(", ")
+        ", error: " in text && text.endsWith(")") -> text.substringAfter(" (").removeSuffix(")")
+        else -> text
     }
 }
 
