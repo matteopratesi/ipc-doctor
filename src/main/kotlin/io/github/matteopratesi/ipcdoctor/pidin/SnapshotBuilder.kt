@@ -39,7 +39,7 @@ object SnapshotBuilder {
         }
 
     private class Join(threads: ThreadList, channels: List<ChannelsProcess>, fds: List<FdsProcess>) {
-        private val nameWarnings = mutableListOf<String>()
+        private val nameWarnings = CappedWarnings { "$it more name warnings not shown" }
 
         // One list per set of sources, shared: a capture can hold a million processes.
         private val seenLists = HashMap<List<String>, List<String>>()
@@ -56,12 +56,7 @@ object SnapshotBuilder {
             }
         }
 
-        val warnings: List<String>
-            get() {
-                val hidden = nameWarnings.size - PidinText.MAX_WARNINGS
-                val more = if (hidden > 0) listOf("$hidden more name warnings not shown") else emptyList()
-                return nameWarnings.take(PidinText.MAX_WARNINGS) + more
-            }
+        val warnings: List<String> get() = nameWarnings.toList()
 
         private fun process(
             pid: Int,
@@ -75,8 +70,10 @@ object SnapshotBuilder {
             val seen = listOfNotNull("threads".takeIf { inThreads }, channels?.let { "channels" }, fds?.let { "fds" })
             val last = path?.substringAfterLast('/')
             if (threads != null && last != null && !related(threads.name, last)) {
-                nameWarnings += "pid $pid: name '${PidinText.excerpt(threads.name)}' in the thread list, " +
-                    "'${PidinText.excerpt(last)}' in the path"
+                nameWarnings.add {
+                    "pid $pid: name '${PidinText.excerpt(threads.name)}' in the thread list, " +
+                        "'${PidinText.excerpt(last)}' in the path"
+                }
             }
             return ProcessInfo(
                 pid = pid,

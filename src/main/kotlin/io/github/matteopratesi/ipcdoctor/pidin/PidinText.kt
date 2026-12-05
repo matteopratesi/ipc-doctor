@@ -16,11 +16,28 @@ data class Parsed<T>(val status: SourceStatus, val value: T, val warnings: List<
 /** The header and the data lines of one `pidin` output. [lines] is read once, a line at a time. */
 class PidinBody(val header: Line, val lines: Sequence<Line>)
 
+/**
+ * The first [PidinText.MAX_WARNINGS] warnings added, then [more] with the number of the others.
+ * Only the warnings shown are built and kept.
+ */
+internal class CappedWarnings(private val more: (Int) -> String) {
+    private val shown = mutableListOf<String>()
+    private var hidden = 0
+
+    /** The number of warnings kept: at most [PidinText.MAX_WARNINGS]. */
+    val kept: Int get() = shown.size
+
+    fun add(warning: () -> String) {
+        if (shown.size < PidinText.MAX_WARNINGS) shown += warning() else hidden++
+    }
+
+    fun toList(): List<String> = if (hidden > 0) shown + more(hidden) else shown.toList()
+}
+
 /** Warnings of one source: at most [PidinText.MAX_WARNINGS] about lines, then a count. */
 class Warnings(private val source: String) {
-    private val shown = mutableListOf<String>()
+    private val lines = CappedWarnings { "$source: $it more warnings not shown" }
     private val notes = mutableListOf<String>()
-    private var hidden = 0
 
     /** The number of lines left out. */
     var dropped: Int = 0
@@ -28,11 +45,7 @@ class Warnings(private val source: String) {
 
     /** A warning about [line]. [excerpt] is the text to quote, the whole line by default. */
     fun add(line: Line, message: String, excerpt: String = line.text) {
-        if (shown.size < PidinText.MAX_WARNINGS) {
-            shown += "$source:${line.number}: $message: '${PidinText.excerpt(excerpt)}'"
-        } else {
-            hidden++
-        }
+        lines.add { "$source:${line.number}: $message: '${PidinText.excerpt(excerpt)}'" }
     }
 
     /** A warning about [line], which is left out. */
@@ -46,10 +59,7 @@ class Warnings(private val source: String) {
         notes += "$source: $message"
     }
 
-    fun toList(): List<String> {
-        val more = if (hidden > 0) listOf("$source: $hidden more warnings not shown") else emptyList()
-        return shown + more + notes
-    }
+    fun toList(): List<String> = lines.toList() + notes
 }
 
 /**

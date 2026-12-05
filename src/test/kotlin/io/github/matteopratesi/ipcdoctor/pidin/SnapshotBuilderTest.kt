@@ -54,6 +54,26 @@ class SnapshotBuilderTest {
     }
 
     @Test
+    fun manyNamesThatDiffer(@TempDir dir: Path) {
+        val pids = (100 until 200).toList()
+        write(dir, CaptureDir.THREADS, listOf(THREADS_HEADER) + pids.map { thread(it, "name-$it") })
+        write(dir, CaptureDir.CHANNELS, listOf(CHANNELS_HEADER) + pids.map { channels(it, "bin/other-$it") })
+        val snapshot = SnapshotBuilder.build(CaptureDir.read(dir))
+        val shown = pids.take(PidinText.MAX_WARNINGS).map {
+            "pid $it: name 'name-$it' in the thread list, 'other-$it' in the path"
+        }
+        assertEquals(shown + "80 more name warnings not shown", snapshot.warnings)
+    }
+
+    @Test
+    fun onlyTheWarningsShownAreKept() {
+        val warnings = CappedWarnings { "$it more" }
+        repeat(1000) { i -> warnings.add { "warning $i" } }
+        assertEquals(PidinText.MAX_WARNINGS, warnings.kept)
+        assertEquals(List(PidinText.MAX_WARNINGS) { "warning $it" } + "980 more", warnings.toList())
+    }
+
+    @Test
     fun warningsComeInSourceOrder(@TempDir dir: Path) {
         write(dir, CaptureDir.THREADS, listOf(THREADS_HEADER, thread(100, "alpha"), "x"))
         write(dir, CaptureDir.CHANNELS, listOf(CHANNELS_HEADER, channels(100, "bin/beta"), "x"))
