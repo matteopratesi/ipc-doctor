@@ -1,0 +1,263 @@
+// SPDX-License-Identifier: Apache-2.0
+package io.github.matteopratesi.ipcdoctor.pidin
+
+import io.github.matteopratesi.ipcdoctor.model.ConnId
+import io.github.matteopratesi.ipcdoctor.model.ThreadState
+import io.github.matteopratesi.ipcdoctor.model.Wait
+import io.github.matteopratesi.ipcdoctor.model.Wait.OnProcess.Kind.REPLY
+import io.github.matteopratesi.ipcdoctor.model.Wait.OnProcess.Kind.SEND
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class BlockedParserTest {
+    @Test
+    fun mutexWithSevenDigitPidFillsTheColumnAndIsComplete() {
+        assertClean(
+            Wait.OnMutex("0x560d0cb010", 7000086, 3, 0),
+            BlockedParser.parse("MUTEX", "(0x560d0cb010) 7000086-03 #0", cut = true),
+        )
+    }
+
+    @Test
+    fun mutexVerboseNamesTheOwner() {
+        assertClean(
+            Wait.OnMutex("0x560d0cb010", 7000086, 3, 0),
+            BlockedParser.parse("MUTEX", "(0x560d0cb010) self(7000086)-03 #0", cut = false),
+        )
+        assertClean(
+            Wait.OnMutex("0x560d0cb010", 123, 7, 2),
+            BlockedParser.parse("MUTEX", "(0x560d0cb010) other(123)-07 #2", cut = false),
+        )
+    }
+
+    @Test
+    fun mutexCutAfterTheHashHasNoCount() {
+        assertClean(
+            Wait.OnMutex("0x4b05a42010", 11272214, 3),
+            BlockedParser.parse("MUTEX", "(0x4b05a42010) 11272214-03 #", cut = true),
+        )
+    }
+
+    @Test
+    fun mutexCutInsideTheTidKeepsOnlyThePid() {
+        assertWarns(
+            Wait.OnMutex("0x0123456789abc", 11272214),
+            BlockedParser.parse("MUTEX", "(0x0123456789abc) 11272214-0", cut = true),
+        )
+    }
+
+    @Test
+    fun mutexNotCutEndingWithTheTidKeepsTheTid() {
+        assertClean(
+            Wait.OnMutex("0x0123456789abc", 11272214, 0),
+            BlockedParser.parse("MUTEX", "(0x0123456789abc) 11272214-0", cut = false),
+        )
+    }
+
+    @Test
+    fun mutexCutInsideThePidHasNoOwner() {
+        assertWarns(
+            Wait.OnMutex("0x0123456789abcdef"),
+            BlockedParser.parse("MUTEX", "(0x0123456789abcdef) 1127221", cut = true),
+        )
+    }
+
+    @Test
+    fun mutexEndingWithThePidNotCutHasNoTid() {
+        assertWarns(Wait.OnMutex("0x10", 1127221), BlockedParser.parse("MUTEX", "(0x10) 1127221", cut = false))
+        assertWarns(Wait.OnMutex("0x10", 1127221), BlockedParser.parse("MUTEX", "(0x10) 1127221-", cut = true))
+        assertWarns(Wait.OnMutex("0x10", 12), BlockedParser.parse("MUTEX", "(0x10) self(12)", cut = true))
+    }
+
+    @Test
+    fun mutexAddressAlone() {
+        assertClean(Wait.OnMutex("0x560d0cb010"), BlockedParser.parse("MUTEX", "(0x560d0cb010)", cut = false))
+    }
+
+    @Test
+    fun replyVerboseWithSideChannels() {
+        assertClean(
+            Wait.OnProcess(REPLY, 6524951, "config-srv", ConnId(2, true), 1, ConnId(1, true)),
+            BlockedParser.parse("REPLY", "config-srv(6524951) 2s-1-1s", cut = false),
+        )
+        assertClean(
+            Wait.OnProcess(REPLY, 1, "procnto", ConnId(0, true), 1, ConnId(25, true)),
+            BlockedParser.parse("REPLY", "procnto(1) 0s-1-25s", cut = false),
+        )
+    }
+
+    @Test
+    fun replyVerboseOnAnOrdinaryFd() {
+        assertClean(
+            Wait.OnProcess(REPLY, 49157, "devc-ser8250", ConnId(0, false), 1, ConnId(3, true)),
+            BlockedParser.parse("REPLY", "devc-ser8250(49157) 0-1-3s", cut = false),
+        )
+    }
+
+    @Test
+    fun replyVerboseCutDropsTheScoid() {
+        assertClean(
+            Wait.OnProcess(REPLY, 11272214, "config-srv", ConnId(2, true), 1),
+            BlockedParser.parse("REPLY", "config-srv(11272214) 2s-1-15", cut = true),
+        )
+    }
+
+    @Test
+    fun replyNameWithParentheses() {
+        assertClean(
+            Wait.OnProcess(REPLY, 12, "a(b)", ConnId(1, true), 1, ConnId(1, true)),
+            BlockedParser.parse("REPLY", "a(b)(12) 1s-1-1s", cut = false),
+        )
+    }
+
+    @Test
+    fun replyWithMoreTextAfterThePid() {
+        assertWarns(Wait.OnProcess(REPLY, 12, "srv"), BlockedParser.parse("REPLY", "srv(12) 1s-1", cut = false))
+    }
+
+    @Test
+    fun replyCutInsideThePid() {
+        assertWarns(null, BlockedParser.parse("REPLY", "some-long-server-nam(1127221", cut = true))
+    }
+
+    @Test
+    fun sendAndReplyWithPidOrName() {
+        assertClean(Wait.OnProcess(SEND, 6508566), BlockedParser.parse("SEND", "6508566", cut = false))
+        assertClean(Wait.OnProcess(REPLY, 12, "srv"), BlockedParser.parse("REPLY", "srv(12)", cut = false))
+    }
+
+    @Test
+    fun semAndCondvar() {
+        assertClean(
+            Wait.OnSync(Wait.OnSync.Kind.SEM, "0x3f5e55f1d8"),
+            BlockedParser.parse("SEM", "3f5e55f1d8", cut = false),
+        )
+        assertClean(
+            Wait.OnSync(Wait.OnSync.Kind.CONDVAR, "0x3f5e40234c"),
+            BlockedParser.parse("CONDVAR", "(0x3f5e40234c)", cut = false),
+        )
+    }
+
+    @Test
+    fun receiveAndJoin() {
+        assertClean(Wait.OnChannel(1), BlockedParser.parse("RECEIVE", "1", cut = false))
+        assertClean(Wait.OnThread(2), BlockedParser.parse("JOIN", "2", cut = false))
+    }
+
+    @Test
+    fun emptyValueWarnsOnlyWhenAValueIsNeeded() {
+        assertClean(null, BlockedParser.parse("RECEIVE", "", cut = false))
+        assertClean(null, BlockedParser.parse("CONDVAR", "", cut = false))
+        assertClean(null, BlockedParser.parse("READY", "", cut = false))
+        for (state in listOf("SEND", "REPLY", "MUTEX", "JOIN")) {
+            assertWarns(null, BlockedParser.parse(state, "", cut = false))
+        }
+    }
+
+    @Test
+    fun otherStatesAreNotRead() {
+        assertClean(null, BlockedParser.parse("MQ_SEND", "whatever 12", cut = false))
+        assertClean(null, BlockedParser.parse("READY", "io-sock(163853) 8-1-9s", cut = false))
+    }
+
+    @Test
+    fun valuesNotUnderstood() {
+        val cases = listOf(
+            "RECEIVE" to "abc",
+            "RECEIVE" to "99999999999",
+            "REPLY" to "-5",
+            "REPLY" to "12 34",
+            "REPLY" to "srv(99999999999)",
+            "JOIN" to "x",
+            "SEM" to "xyz",
+            "SEM" to "(3f5e55f1d8",
+            "MUTEX" to "garbage",
+            "MUTEX" to "(0x10) x-y",
+        )
+        for ((state, value) in cases) {
+            val blocked = BlockedParser.parse(state, value, cut = false)
+            assertNotNull(blocked.warning, "$state '$value'")
+            if (state != "MUTEX") assertEquals(null, blocked.wait, "$state '$value'")
+        }
+    }
+
+    @Test
+    fun neverThrowsAndNeverReadsACutNumber() {
+        val random = Random(SEED)
+        val values = List(RANDOM_VALUES) { randomText(random, random.nextInt(MAX_LENGTH)) } +
+            REAL_VALUES.flatMap { mutations(it, random) }
+        var parsed = 0
+        for (state in STATES) {
+            for (cut in listOf(true, false)) {
+                for (value in values) {
+                    checkCut(value, cut, BlockedParser.parse(state, value, cut))
+                    parsed++
+                }
+            }
+        }
+        assertEquals(STATES.size * 2 * values.size, parsed)
+    }
+
+    // A value that may be cut never gives a tid that is not followed by a space, nor a scoid without its "s".
+    private fun checkCut(value: String, cut: Boolean, blocked: Blocked) {
+        val wait = blocked.wait
+        if (cut && wait is Wait.OnMutex && wait.ownerTid != null) {
+            assertTrue(" #" in value, "MUTEX '$value'")
+        }
+        if (cut && wait is Wait.OnProcess && wait.scoid != null) {
+            assertTrue(value.endsWith("s"), "'$value'")
+        }
+    }
+
+    private fun mutations(value: String, random: Random): List<String> = value.indices.flatMap { i ->
+        val other = ALPHABET[random.nextInt(ALPHABET.length)]
+        listOf(
+            value.removeRange(i, i + 1),
+            value.replaceRange(i, i + 1, other.toString()),
+            value.substring(0, i) + other + value.substring(i),
+        )
+    }
+
+    private fun randomText(random: Random, length: Int): String =
+        String(CharArray(length) { ALPHABET[random.nextInt(ALPHABET.length)] })
+
+    private fun assertClean(expected: Wait?, actual: Blocked) {
+        assertEquals(Blocked(expected), actual)
+    }
+
+    private fun assertWarns(expected: Wait?, actual: Blocked) {
+        assertEquals(expected, actual.wait)
+        assertNotNull(actual.warning)
+    }
+
+    private companion object {
+        const val SEED = 20261205
+        const val RANDOM_VALUES = 500
+        const val MAX_LENGTH = 40
+        const val ALPHABET = "0123456789abcdefx()-s# self\t\n\r\u0085 é€"
+        val STATES = listOf(
+            ThreadState.RECEIVE,
+            ThreadState.SEND,
+            ThreadState.REPLY,
+            ThreadState.MUTEX,
+            ThreadState.CONDVAR,
+            ThreadState.SEM,
+            ThreadState.JOIN,
+        )
+        val REAL_VALUES = listOf(
+            "(0x560d0cb010) 7000086-03 #0",
+            "(0x560d0cb010) self(7000086)-03 #0",
+            "(0x4b05a42010) 11272214-03 #",
+            "(0x4b05a42010) self(11272214)-03 #0",
+            "config-srv(6524951) 2s-1-1s",
+            "devc-ser8250(49157) 0-1-3s",
+            "procnto(1) 0s-1-25s",
+            "6524951",
+            "(0x3f5e40234c)",
+            "3f5e55f1d8",
+        )
+    }
+}
