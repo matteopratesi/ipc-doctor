@@ -22,8 +22,8 @@ class Warnings(private val source: String) {
     private val notes = mutableListOf<String>()
     private var hidden = 0
 
-    /** A line was left out. */
-    var dropped: Boolean = false
+    /** The number of lines left out. */
+    var dropped: Int = 0
         private set
 
     /** A warning about [line]. [excerpt] is the text to quote, the whole line by default. */
@@ -37,7 +37,7 @@ class Warnings(private val source: String) {
 
     /** A warning about [line], which is left out. */
     fun drop(line: Line, message: String) {
-        dropped = true
+        dropped++
         add(line, message)
     }
 
@@ -91,10 +91,10 @@ object PidinText {
      * a missing header. A line left out makes the source partial.
      */
     fun <T> parsed(body: PidinBody?, value: T, rows: Int, warnings: Warnings): Parsed<T> {
-        if (body != null && rows == 0) warnings.note("no data rows")
+        if (body != null && rows == 0) warnings.note(noRows(warnings.dropped))
         val status = when {
             body == null || rows == 0 -> SourceStatus.ERROR
-            warnings.dropped -> SourceStatus.PARTIAL
+            warnings.dropped > 0 -> SourceStatus.PARTIAL
             else -> SourceStatus.OK
         }
         return Parsed(status, value, warnings.toList(), rows)
@@ -115,6 +115,13 @@ object PidinText {
     }
 
     private fun blank(text: String): Boolean = text.all { it == ' ' }
+
+    // No data line was read: there was none, or each was left out.
+    private fun noRows(dropped: Int): String = when (dropped) {
+        0 -> "no data rows"
+        1 -> "the only data row discarded"
+        else -> "all $dropped data rows discarded"
+    }
 
     private fun copy(line: Line, header: Line): Boolean =
         line.text.length <= MAX_LINE_LENGTH && line.text.trimEnd(' ') == header.text.trimEnd(' ')

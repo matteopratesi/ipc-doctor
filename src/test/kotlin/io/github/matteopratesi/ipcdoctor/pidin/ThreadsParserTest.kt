@@ -23,6 +23,17 @@ class ThreadsParserTest {
     }
 
     @Test
+    fun everyDataRowLeftOutIsAnError() {
+        val one = parse(text(listOf(HEADER, "x")))
+        assertEquals(SourceStatus.ERROR, one.status)
+        assertEquals("threads.txt: the only data row discarded", one.warnings.last())
+        // Blank lines and copies of the header are not data rows.
+        val three = parse(text(listOf(HEADER, "x", "", "y", HEADER, line(1, 1, "a", "b", "lower", ""))))
+        assertEquals(SourceStatus.ERROR, three.status)
+        assertEquals("threads.txt: all 3 data rows discarded", three.warnings.last())
+    }
+
+    @Test
     fun firstLineMustBeTheHeader() {
         val parsed = parse(text(listOf(PROCNTO, HEADER)))
         assertEquals(SourceStatus.ERROR, parsed.status)
