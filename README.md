@@ -190,7 +190,7 @@ A thread has `pid`, `process`, `tid`, `thread`, `state` and, when known, `on`, w
 | `owner-missing` | the mutex owner is not in the thread list |
 | `thread-missing` | the joined thread is not in the thread list |
 | `process-missing` | the server is not in the thread list |
-| `process-partial` | the thread list of the server is incomplete |
+| `process-partial` | the thread list of `<process>` is incomplete: the server, the process of the mutex owner or that of the joined thread |
 | `server-runnable` | a thread of `<server>` is RUNNING or READY |
 | `receiver-ready` | a thread of `<server>` is in RECEIVE on the channel |
 | `no-blocked-server-thread` | no thread of `<server>` is in SEND, REPLY, MUTEX or JOIN |

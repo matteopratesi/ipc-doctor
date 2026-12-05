@@ -197,19 +197,31 @@ internal class Rules(private val index: ThreadIndex, private val channels: Chann
         }
     }
 
+    // Rule 3 comes before the owner or the joined thread is looked up, as for SEND and REPLY:
+    // no cycle goes through a process with a line left out.
     private fun mutex(wait: Wait.OnMutex?): Outcome {
         val pid = wait?.ownerPid
         val tid = wait?.ownerTid
         return when {
             wait == null -> Outcome.Open(OpenReason.TARGET_UNKNOWN)
             pid == null || tid == null -> Outcome.Open(OpenReason.OWNER_UNKNOWN)
-            else -> index.node(pid, tid)?.let { Outcome.ToThread(it) } ?: Outcome.Open(OpenReason.OWNER_MISSING)
+            else -> thread(pid, tid, OpenReason.OWNER_MISSING)
         }
     }
 
     private fun join(node: Node, wait: Wait.OnThread?): Outcome = when (wait) {
         null -> Outcome.Open(OpenReason.TARGET_UNKNOWN)
-        else -> index.node(node.pid, wait.tid)?.let { Outcome.ToThread(it) } ?: Outcome.Open(OpenReason.THREAD_MISSING)
+        else -> thread(node.pid, wait.tid, OpenReason.THREAD_MISSING)
+    }
+
+    private fun thread(pid: Int, tid: Int, missing: OpenReason): Outcome {
+        val process = index.process(pid)
+        val target = index.node(pid, tid)
+        return when {
+            process != null && processes[process].partial -> Outcome.Open(OpenReason.PROCESS_PARTIAL)
+            target == null -> Outcome.Open(missing)
+            else -> Outcome.ToThread(target)
+        }
     }
 
     // SEND and REPLY.

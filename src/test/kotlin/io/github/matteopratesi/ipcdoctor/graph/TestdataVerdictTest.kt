@@ -3,8 +3,10 @@ package io.github.matteopratesi.ipcdoctor.graph
 
 import io.github.matteopratesi.ipcdoctor.pidin.CaptureDir
 import io.github.matteopratesi.ipcdoctor.pidin.SnapshotBuilder
+import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardOpenOption
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -83,6 +85,25 @@ class TestdataVerdictTest {
             val listed = analysis.waits + analysis.cycles.flatMap { it.threads + it.victims }
             assertTrue(listed.none { it.pid == 7450646 && it.tid == 2 }, "$verbose")
         }
+    }
+
+    @Test
+    fun repeatedThreadMakesItsProcessPartial(@TempDir dir: Path) {
+        val source = TESTDATA.resolve("mutex-deadlock")
+        for (file in listOf("threads-v.txt", "channels.txt", "fds.txt")) {
+            Files.copy(source.resolve(file), dir.resolve(file))
+        }
+        // Thread 2 again, as RUNNING: the first line is kept, and the process is partial.
+        val again = " 7000086   2 mutex-demo         worker-ab            RUNNING\n"
+        Files.writeString(dir.resolve("threads-v.txt"), again, StandardOpenOption.APPEND)
+        val snapshot = SnapshotBuilder.build(CaptureDir.read(dir, true))
+        assertTrue(snapshot.processes.single { it.pid == 7000086 }.partial)
+        val analysis = DeadlockAnalyzer.analyze(snapshot)
+        assertEquals(emptyList(), analysis.cycles)
+        assertEquals(
+            setOf("7000086/1 process-partial", "7000086/2 process-partial", "7000086/3 process-partial"),
+            analysis.waits.filter { it.open != null }.map { "${it.pid}/${it.tid} ${it.open}" }.toSet(),
+        )
     }
 
     @Test

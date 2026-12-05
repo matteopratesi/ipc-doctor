@@ -86,6 +86,35 @@ class DeadlockAnalyzerTest {
     }
 
     @Test
+    fun waitOnAThreadOfAPartialProcess() {
+        val graph = WaitGraph.of(
+            snapshot(
+                process(
+                    10,
+                    "a",
+                    other(1, "MUTEX"),
+                    mutex(2, 10, null),
+                    mutex(3, 10, 4),
+                    join(4, 3),
+                    mutex(5, 10, 9),
+                    join(6, 9),
+                ).copy(partial = true),
+                process(20, "b", mutex(1, 10, 3), mutex(2, 50, 1), mutex(3, 20, 9), join(4, 9)),
+                ProcessInfo(50, "", seenIn = listOf("threads"), partial = true),
+            ),
+        )
+        // Rules 1 and 2 come first: the wait does not name a process.
+        assertEquals(open(TARGET_UNKNOWN), graph.outcome(10, 1))
+        assertEquals(open(OWNER_UNKNOWN), graph.outcome(10, 2))
+        // Rule 3 comes before owner-missing and thread-missing.
+        for (tid in 3..6) assertEquals(open(PROCESS_PARTIAL), graph.outcome(10, tid), "$tid")
+        assertEquals(open(PROCESS_PARTIAL), graph.outcome(20, 1))
+        assertEquals(open(PROCESS_PARTIAL), graph.outcome(20, 2))
+        assertEquals(open(OWNER_MISSING), graph.outcome(20, 3))
+        assertEquals(open(THREAD_MISSING), graph.outcome(20, 4))
+    }
+
+    @Test
     fun serverMissingOrPartial() {
         val onlyInChannels = ProcessInfo(30, "c", seenIn = listOf("channels"), channels = listOf(channel(1)))
         val partial = process(40, "d", reply(1, 10)).copy(partial = true)
@@ -409,6 +438,30 @@ class DeadlockAnalyzerTest {
             mapOf("10/1" to "process-partial", "20/1" to "resolver-live", "30/1" to "resolver-live"),
             partial.open(),
         )
+    }
+
+    @Test
+    fun partialProcessOfMutexesOrJoins() {
+        for (threads in listOf(arrayOf(mutex(1, 10, 2), mutex(2, 10, 1)), arrayOf(join(1, 2), join(2, 1)))) {
+            val label = threads.first().state
+            val whole = process(10, "a", *threads)
+            assertEquals(listOf(listOf("10/1", "10/2")), analyze(whole).cycleIds(), label)
+            val partial = analyze(whole.copy(partial = true))
+            assertEquals(emptyList(), partial.cycles, label)
+            assertEquals(mapOf("10/1" to "process-partial", "10/2" to "process-partial"), partial.open(), label)
+        }
+    }
+
+    @Test
+    fun partialProcessOfAMutexOwner() {
+        val b = process(20, "b", mutex(1, 10, 1, addr = "0x20"))
+        val processes = arrayOf(process(10, "a", mutex(1, 20, 1, addr = "0x10")), b)
+        assertEquals(listOf(listOf("10/1", "20/1")), analyze(*processes).cycleIds())
+        processes[1] = b.copy(partial = true)
+        val partial = analyze(*processes)
+        assertEquals(emptyList(), partial.cycles)
+        assertEquals(mapOf("10/1" to "process-partial", "20/1" to "resolver-live"), partial.open())
+        assertEquals("the thread list of b is incomplete", ThreadLine.reason(partial.wait(10, 1)))
     }
 
     @Test

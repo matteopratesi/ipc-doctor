@@ -39,18 +39,19 @@ For a thread `t` in a blocking wait the first rule that applies gives either a r
 |---|---|---|
 | 1 | The Blocked value could not be read, or it does not match the state | open: `target-unknown` |
 | 2 | MUTEX, and the owner could not be read | open: `owner-unknown` |
-| 3 | MUTEX, and the owner is not in the thread list | open: `owner-missing` |
-| 4 | MUTEX | `R` is the owner. If the owner is `t`, `t` is a cycle of its own |
-| 5 | JOIN, and the joined thread is not in the thread list | open: `thread-missing` |
-| 6 | JOIN | `R` is the joined thread |
-| 7 | SEND or REPLY to process `P`, and a line of the thread list with the pid of `P` was left out | open: `process-partial` |
-| 8 | `P` is not in the thread list, or has no thread there | open: `process-missing` |
+| 3 | A line of the thread list was left out with the pid of the process waited on: that of the owner for MUTEX, that of `t` for JOIN, the server `P` for SEND and REPLY | open: `process-partial` |
+| 4 | MUTEX, and the owner is not in the thread list | open: `owner-missing` |
+| 5 | MUTEX | `R` is the owner. If the owner is `t`, `t` is a cycle of its own |
+| 6 | JOIN, and the joined thread is not in the thread list | open: `thread-missing` |
+| 7 | JOIN | `R` is the joined thread |
+| 8 | SEND or REPLY to process `P`, and `P` is not in the thread list, or has no thread there | open: `process-missing` |
 | 9 | A thread of `P` is RUNNING or READY | open: `server-runnable` |
 | 10 | SEND, and a thread of `P` is in RECEIVE on the channel | open: `receiver-ready` |
 | 11 | Threads of `P` other than `t` are in a blocking wait | `R` is those threads |
 | 12 | SEND to its own process, which has no other thread | `t` is a cycle of its own |
 | 13 | Otherwise | open: `no-blocked-server-thread` |
 
+- Rule 3: the line left out, a repeated thread included, could be a thread that is not blocked. No cycle goes through such a process.
 - Rule 11: `pidin` does not say which thread of the server has the request. If one of them is not blocked, the wait can end.
 - Rule 13 with REPLY: a deferred reply, or a server at work, as config-srv in `slow-chain`.
 - Rule 13 with SEND: no thread receives, but no thread of the server is blocked. Not a deadlock for the model. The report adds a warning: `<client> <pid> thread <tid>: SEND on <server> <pid>, channel <chid>: no thread receives on it`, the channel only if known.

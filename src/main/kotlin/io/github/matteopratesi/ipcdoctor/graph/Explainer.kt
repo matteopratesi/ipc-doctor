@@ -152,7 +152,7 @@ internal object ThreadLine {
             OpenReason.OWNER_MISSING -> "the mutex owner is not in the thread list"
             OpenReason.THREAD_MISSING -> "the joined thread is not in the thread list"
             OpenReason.PROCESS_MISSING -> "the server is not in the thread list"
-            OpenReason.PROCESS_PARTIAL -> "the thread list of the server is incomplete"
+            OpenReason.PROCESS_PARTIAL -> "the thread list of $server is incomplete"
             OpenReason.SERVER_RUNNABLE -> "a thread of $server is RUNNING or READY"
             OpenReason.RECEIVER_READY -> "a thread of $server is in RECEIVE on the channel"
             OpenReason.NO_BLOCKED_SERVER_THREAD -> "no thread of $server is in SEND, REPLY, MUTEX or JOIN"
