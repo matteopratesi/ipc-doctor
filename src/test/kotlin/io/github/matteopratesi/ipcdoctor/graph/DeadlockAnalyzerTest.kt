@@ -578,6 +578,10 @@ class DeadlockAnalyzerTest {
             server.copy(channels = channels) to
                 "a thread 1 sends to s on one of channels 1, 2, 3, 4, 5 and 2 more, " +
                 "and no thread of s is in RECEIVE on them.",
+            // Out of order, and a chid listed twice: it counts once.
+            server.copy(channels = listOf(9, 4, 7, 1, 8, 3, 6, 4).map { channel(it, sendQ = 1) }) to
+                "a thread 1 sends to s on one of channels 1, 3, 4, 6, 7 and 2 more, " +
+                "and no thread of s is in RECEIVE on them.",
         )
         for ((s, line) in cases) {
             val analysis = analyze(process(10, "a", send(1, 20)), s)

@@ -37,6 +37,25 @@ class IntOrderTest {
         assertEquals((0 until 6).toList(), IntOrder.of(intArrayOf(1, 2, 3, 1, 2, 3), intArrayOf(0, 3, 6)).toList())
     }
 
+    @Test
+    fun smallestFew() {
+        val random = Random(2)
+        val fixed = listOf(
+            emptyList(),
+            listOf(4),
+            listOf(9, 4, 7, 1, 8, 3, 6, 4, 1),
+            listOf(Int.MAX_VALUE, -1, Int.MIN_VALUE, 0),
+        )
+        val randomLists = List(100) {
+            List(random.nextInt(0, 50)) { if (random.nextBoolean()) random.nextInt(-3, 3) else random.nextInt() }
+        }
+        for (values in fixed + randomLists) {
+            for (max in 0..6) {
+                assertEquals(values.sorted().take(max), IntOrder.smallest(values, max).toList(), "$values, $max")
+            }
+        }
+    }
+
     // The indices in the order of a stable sort by comparison.
     private fun stable(keys: IntArray) = keys.indices.sortedBy { keys[it] }
 }

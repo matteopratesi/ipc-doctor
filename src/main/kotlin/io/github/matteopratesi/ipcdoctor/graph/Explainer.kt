@@ -107,8 +107,7 @@ internal class Why(private val graph: WaitGraph) {
         " on channel ${chids.single()}"
     } else {
         channelsText.getOrPut(chids) {
-            val sorted = chids.sorted()
-            " on one of channels " + listed(sorted.take(MAX_LISTED).map { "$it" }, sorted.size)
+            " on one of channels " + listed(IntOrder.smallest(chids, MAX_LISTED).map { "$it" }, chids.size)
         }
     }
 

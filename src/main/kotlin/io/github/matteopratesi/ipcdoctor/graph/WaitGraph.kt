@@ -97,6 +97,25 @@ internal object IntOrder {
     fun of(keys: IntArray, from: IntArray = intArrayOf(0, keys.size)): IntArray =
         if (inOrder(keys, from)) IntArray(keys.size) { it } else byGroup(byKey(keys), from)
 
+    /** The [max] smallest of [values], in increasing order. Each value costs at most [max] steps. */
+    fun smallest(values: Collection<Int>, max: Int): IntArray {
+        val kept = IntArray(minOf(max, values.size))
+        var size = 0
+        for (value in values) {
+            val full = size == kept.size
+            if (!full || (size > 0 && value < kept[size - 1])) {
+                // In its place; once full, the largest goes.
+                var i = if (full) size - 1 else size++
+                while (i > 0 && kept[i - 1] > value) {
+                    kept[i] = kept[i - 1]
+                    i--
+                }
+                kept[i] = value
+            }
+        }
+        return kept
+    }
+
     private fun inOrder(keys: IntArray, from: IntArray): Boolean {
         for (g in 0 until from.size - 1) {
             for (i in from[g] + 1 until from[g + 1]) if (keys[i - 1] > keys[i]) return false
