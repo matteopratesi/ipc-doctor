@@ -111,7 +111,7 @@ internal class CheckCommand(private val out: PrintStream, private val host: Host
         throw ProgramResult(status)
     }
 
-    // Once the JVM shuts down, nothing more is written, then the child in progress is stopped.
+    // Once the JVM shuts down, no new write begins, then the child in progress is stopped.
     private fun live(gate: ShutdownGate): Report = transport.transport(host.sshProgram, destination).use { target ->
         host.onShutdown {
             gate.close()
@@ -203,10 +203,10 @@ private fun NullableOption<String, String>.path(): NullableOption<Path, Path> = 
 }
 
 /**
- * Keeps the output from being written once the JVM shuts down, on Ctrl-C for example: [close],
- * called from the shutdown hook, waits a little for a write in progress, then none starts. A
- * write that outlasts the wait does not end: the JVM halts first, before any finally. [close]
- * then deletes its temporary file, and no other one is created.
+ * Once the JVM shuts down, on Ctrl-C for example, no write starts: [close], called from the
+ * shutdown hook, closes the gate, then waits a little for a write in progress. A write that
+ * outlasts the wait does not end: the JVM halts first, before any finally. [close] then deletes
+ * its temporary file, and no other one is created.
  */
 internal class ShutdownGate {
     private val lock = ReentrantLock()
