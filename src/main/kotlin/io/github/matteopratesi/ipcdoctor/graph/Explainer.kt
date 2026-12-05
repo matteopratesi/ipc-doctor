@@ -78,3 +78,107 @@ internal class Why(private val graph: WaitGraph) {
         const val MAX_LISTED = 5
     }
 }
+
+/**
+ * The text of a report, as `check` prints it. Each list shows the first [MAX_LISTED] threads,
+ * then a count; the JSON has them all. Names from the target pass through [PidinText.printable].
+ */
+object Explainer {
+    const val MAX_LISTED = 20
+
+    fun text(report: Report): String {
+        val lines = ArrayList<String>()
+        lines += when (report.verdict) {
+            Verdict.DEADLOCK -> "DEADLOCK: ${count(report.deadlocks.size, "cycle")}"
+            Verdict.OK -> "OK: no deadlock in ${count(report.samples, "sample")}"
+            Verdict.ERROR -> "ERROR: ${report.error.orEmpty()}"
+        }
+        for ((i, deadlock) in report.deadlocks.withIndex()) {
+            val samples = deadlock.confirmedInSamples
+            val seen = if (samples == 1) "1 sample" else "$samples consecutive samples"
+            cycle(lines, "Cycle ${i + 1}, in $seen:", deadlock)
+        }
+        for ((i, deadlock) in report.unconfirmed.withIndex()) {
+            val seen = "${deadlock.confirmedInSamples} of ${report.confirmAfter} samples"
+            cycle(lines, "Unconfirmed cycle ${i + 1}, in $seen:", deadlock)
+        }
+        if (report.verdict == Verdict.OK) waits(lines, report)
+        if (report.unconfirmed.isNotEmpty()) lines += listOf("", "Run the check again to confirm.")
+        return lines.joinToString("\n", postfix = "\n") { PidinText.printable(it) }
+    }
+
+    private fun cycle(lines: MutableList<String>, title: String, deadlock: Deadlock) {
+        lines += listOf("", title)
+        list(lines, deadlock.cycle, ThreadLine::of)
+        if (deadlock.victims.isNotEmpty()) {
+            lines += "Blocked behind it:"
+            list(lines, deadlock.victims, ThreadLine::of)
+        }
+        lines += "Why:"
+        // One line per thread, then the closing line.
+        list(lines, deadlock.explanation.dropLast(1)) { it }
+        deadlock.explanation.lastOrNull()?.let { lines += "  $it" }
+    }
+
+    // The open waits. With unconfirmed cycles, the waits of their threads are listed with them.
+    private fun waits(lines: MutableList<String>, report: Report) {
+        val open = report.waits.filter { it.open != null }
+        val title = if (report.unconfirmed.isEmpty()) "Blocking waits" else "Other blocking waits"
+        if (report.unconfirmed.isNotEmpty()) lines += ""
+        lines += if (open.isEmpty()) "$title: none" else "$title: ${open.size}, all open:"
+        list(lines, open) { "${ThreadLine.of(it)}: open, ${ThreadLine.reason(it)}" }
+    }
+
+    private fun <T> list(lines: MutableList<String>, items: List<T>, line: (T) -> String) {
+        for (item in items.take(MAX_LISTED)) lines += "  ${line(item)}"
+        if (items.size > MAX_LISTED) lines += "  ... and ${items.size - MAX_LISTED} more"
+    }
+
+    private fun count(n: Int, word: String): String = if (n == 1) "1 $word" else "$n ${word}s"
+}
+
+/** A thread as the text names it: `<process> <pid> thread <tid> "<name>": <STATE> on <target>`. */
+internal object ThreadLine {
+    fun of(wait: BlockedWait): String {
+        val head = "${Names.of(wait.process, wait.pid)} thread ${wait.tid} \"${wait.thread}\": ${wait.state}"
+        return wait.on?.let { "$head on ${target(wait, it)}" } ?: head
+    }
+
+    fun reason(wait: BlockedWait): String {
+        val server = server(wait.on)
+        return when (OpenReason.entries.firstOrNull { it.code == wait.open }) {
+            OpenReason.TARGET_UNKNOWN -> "the Blocked value could not be read"
+            OpenReason.OWNER_UNKNOWN -> "the mutex owner could not be read"
+            OpenReason.OWNER_MISSING -> "the mutex owner is not in the thread list"
+            OpenReason.THREAD_MISSING -> "the joined thread is not in the thread list"
+            OpenReason.PROCESS_MISSING -> "the server is not in the thread list"
+            OpenReason.PROCESS_PARTIAL -> "the thread list of the server is incomplete"
+            OpenReason.SERVER_RUNNABLE -> "a thread of $server is RUNNING or READY"
+            OpenReason.RECEIVER_READY -> "a thread of $server is in RECEIVE on the channel"
+            OpenReason.NO_BLOCKED_SERVER_THREAD -> "no thread of $server is in SEND, REPLY, MUTEX or JOIN"
+            OpenReason.RESOLVER_LIVE -> "a thread it waits for is not blocked"
+            null -> wait.open.orEmpty()
+        }
+    }
+
+    private fun target(wait: BlockedWait, on: Target): String = when (wait.state) {
+        ThreadState.MUTEX -> "mutex ${on.mutex.orEmpty()}" + owner(wait, on)
+        ThreadState.JOIN -> "thread ${on.tid}" + quoted(on.thread)
+        else -> Names.of(on.process, on.pid) + on.chid?.let { ", channel $it" }.orEmpty() + queues(on)
+    }
+
+    private fun owner(wait: BlockedWait, on: Target): String = on.tid?.let { tid ->
+        val other = on.pid?.takeIf { it != wait.pid }?.let { " of ${Names.of(on.process, it)}" }.orEmpty()
+        " held by thread $tid${quoted(on.thread)}$other"
+    }.orEmpty()
+
+    private fun queues(on: Target): String {
+        val known = on.sendQ != null && on.receiveQ != null && on.replyQ != null
+        return if (known) " (SendQ ${on.sendQ}, ReceiveQ ${on.receiveQ}, ReplyQ ${on.replyQ})" else ""
+    }
+
+    private fun quoted(name: String?): String = name?.let { " \"$it\"" }.orEmpty()
+
+    private fun server(on: Target?): String =
+        on?.process?.ifEmpty { null } ?: on?.pid?.let { "pid $it" } ?: "the server"
+}
