@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: Apache-2.0
+package io.github.matteopratesi.ipcdoctor.cli
+
+import com.github.ajalt.clikt.core.CliktError
+import com.github.ajalt.clikt.core.Context
+import com.github.ajalt.clikt.core.CoreNoOpCliktCommand
+import com.github.ajalt.clikt.core.PrintHelpMessage
+import com.github.ajalt.clikt.core.context
+import com.github.ajalt.clikt.core.parse
+import com.github.ajalt.clikt.core.subcommands
+import java.io.FileDescriptor
+import java.io.FileOutputStream
+import java.io.PrintStream
+import kotlin.system.exitProcess
+
+internal const val PROGRAM = "ipcdoctor"
+internal const val EXIT_OK = 0
+
+// Any error. 1 is kept for the check command: a deadlock was found.
+internal const val EXIT_ERROR = 2
+
+fun main(args: Array<String>) {
+    // A JVM that dies of an exception exits with 1, which would read as a deadlock found.
+    Thread.setDefaultUncaughtExceptionHandler { _, e ->
+        System.err.println("$PROGRAM: internal error: $e")
+        System.err.print(e.stackTraceToString())
+        exitProcess(EXIT_ERROR)
+    }
+    val out = PrintStream(FileOutputStream(FileDescriptor.out), false, Charsets.UTF_8)
+    exitProcess(run(args, out, System.err))
+}
+
+/** Runs the command line [args] and returns the exit status. Writes only to [out] and [err]. */
+internal fun run(args: Array<String>, out: PrintStream, err: PrintStream): Int {
+    val command = IpcDoctor().subcommands(SnapshotCommand())
+    command.context {
+        echoMessage = { _, message, newline, toErr ->
+            val stream = if (toErr) err else out
+            stream.print(message?.toString().orEmpty())
+            if (newline) stream.println()
+        }
+    }
+    val status = try {
+        command.parse(args)
+        EXIT_OK
+    } catch (e: CliktError) {
+        // Clikt answers a missing command with the help and status 0: here it is a usage error.
+        val usageError = e is PrintHelpMessage && e.error
+        command.getFormattedHelp(e)?.let { command.echo(it, err = e.printError || usageError) }
+        if (e.statusCode == 0 && !usageError) EXIT_OK else EXIT_ERROR
+    }
+    out.flush()
+    return if (out.checkError()) {
+        err.println("$PROGRAM: cannot write to standard output")
+        EXIT_ERROR
+    } else {
+        status
+    }
+}
+
+private class IpcDoctor : CoreNoOpCliktCommand(name = PROGRAM) {
+    override fun help(context: Context): String = "Finds message-passing deadlocks on QNX OS 8.0 from pidin output."
+}
