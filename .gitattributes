@@ -2,3 +2,4 @@ testdata/pidin/**/*.txt -text linguist-generated=true
 /gradlew text eol=lf
 *.bat text eol=crlf
 *.jar binary
+src/main/resources/web/vendor/** -text linguist-vendored=true
