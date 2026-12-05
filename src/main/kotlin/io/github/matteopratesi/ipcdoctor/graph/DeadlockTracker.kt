@@ -27,8 +27,12 @@ class DeadlockTracker internal constructor(private val confirmAfter: Int, privat
         val prefix = "sample $samples: "
         for (warning in analysis.snapshot.warnings + notes + analysis.warnings) warnings.add { prefix + warning }
         count(analysis)
-        val seen = analysis.cycles.flatMapTo(HashSet()) { cycle -> cycle.threads.map(Key::of) }
-        for (cycle in previous) if (cycle.none { Key.of(it) in seen }) warnings.cycleNotSeen(prefix, cycle)
+        // A thread by pid and tid, whatever it waits for now.
+        val seen = HashSet<Long>()
+        for (cycle in analysis.cycles) for (thread in cycle.threads) seen += ThreadIndex.key(thread.pid, thread.tid)
+        for (cycle in previous) {
+            if (cycle.none { ThreadIndex.key(it.pid, it.tid) in seen }) warnings.cycleNotSeen(prefix, cycle)
+        }
         previous = analysis.cycles.map { it.threads }
         val (confirmed, unconfirmed) = analysis.cycles.map(::deadlock).partition {
             it.confirmedInSamples >= confirmAfter

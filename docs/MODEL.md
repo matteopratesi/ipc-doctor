@@ -83,7 +83,7 @@ The work grows linearly with the number of threads. A SEND or a REPLY points to 
 - For each key blocked in the last sample, the tool counts the consecutive samples in which it was blocked. For a cycle, `confirmedInSamples` is the lowest count among its threads. Victims do not count.
 - `confirmAfter` is the number of samples: `--samples`, default 2, or the number of `--from` directories. A cycle is confirmed if `confirmedInSamples` reaches `confirmAfter`, that is if each of its threads was blocked on the same wait in every sample.
 - The verdict is DEADLOCK with at least one confirmed cycle, OK otherwise. The other cycles of the last sample are in `unconfirmed`, and the text asks to run the check again.
-- A cycle none of whose threads is in a cycle of the next sample gives the warning `sample <n>: a cycle was not seen again: ...`.
+- A cycle none of whose threads is in a cycle of the next sample gives the warning `sample <n>: a cycle was not seen again: ...`. Here a thread is its pid and tid, whatever it waits for.
 - A process that exits, or starts again with another pid, has new keys: a cycle through it is not confirmed.
 
 ## 6. The five scenarios

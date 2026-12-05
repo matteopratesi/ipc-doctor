@@ -77,6 +77,15 @@ class DeadlockTrackerTest {
     }
 
     @Test
+    fun theSameThreadsInACycleOnOtherMutexes() {
+        val otherMutexes = snapshot(process(10, "a", mutex(1, 10, 2, "0x2000"), mutex(2, 10, 1, "0x3000")))
+        val report = run(2, CYCLE, otherMutexes)
+        // The cycle is seen again, but each wait changed: the count starts again.
+        assertEquals(emptyList(), report.warnings)
+        assertEquals(listOf(1), report.unconfirmed.map { it.confirmedInSamples })
+    }
+
+    @Test
     fun threadOfTheCycleInAnotherState() {
         val joining = snapshot(process(10, "a", join(1, 2), mutex(2, 10, 1)))
         val report = run(2, CYCLE, joining)
