@@ -13,7 +13,8 @@ Work in progress for the QNX Global Hackathon 2026.
 | `demo/`: programs that put a QNX target in a known deadlock | Done |
 | `scripts/`: build, deploy, run and capture the scenarios | Done |
 | `testdata/pidin/`: real `pidin` captures with expected results | Done |
-| Host tool: parser, wait-for graph, `check` command, web view | Not started |
+| Host tool: `pidin` parser and `snapshot` command | Done |
+| Host tool: wait-for graph, `check` command, web view | Not started |
 
 ## How it works
 
@@ -24,13 +25,27 @@ Planned design for the host tool:
 3. Remove the waits that a live thread can still end, such as a server thread in RECEIVE, and repeat until nothing changes. What is left can only end if a process is killed.
 4. Report each cycle seen in two consecutive samples, with the threads that wait on it.
 
+Done so far: the `snapshot` command reads a saved capture and prints it as one JSON document. The wait-for graph and the collection over SSH are not written yet.
+
 ## Requirements
 
 - Linux x86_64 host with bash, Python 3, an OpenSSH client and `timeout`.
+- JDK 21 or later to build the host tool. A JRE 21 or later is enough to run it. The tool alone needs neither the QNX SDP nor a target.
 - QNX SDP 8.0 for `qcc` (gcc 12.2.0), in `~/qnx800` or at the path in `QNX_ENV`.
 - A QNX OS 8.0 x86_64 target with root SSH access. Tested on a QEMU image built with `mkqnximage --type=qemu --arch=x86_64 --ssh-ident=<public key>`.
 
 ## Quick start
+
+Build the host tool and read a capture from `testdata/pidin/`:
+
+```bash
+./gw installDist
+build/install/ipcdoctor/bin/ipcdoctor snapshot --from testdata/pidin/msg-deadlock
+build/install/ipcdoctor/bin/ipcdoctor snapshot --from testdata/pidin/msg-deadlock |
+  jq '.processes[] | select(.name == "config-srv") | .threads'
+```
+
+`./gw` runs the Gradle wrapper with its cache in `.gradle-home/`. `./gradlew` works the same and uses `~/.gradle`.
 
 The scripts reach the target through `IPCD_SSH`, an executable that runs its only argument as a shell command on the target. Replace `root@qnx-target` with your target, and add `-p` or `-i` if needed:
 
@@ -55,6 +70,37 @@ Build the demo programs, copy them to the target and start a deadlock:
 
 The scenarios are described in [`demo/README.md`](demo/README.md).
 
+## Snapshot
+
+`ipcdoctor snapshot --from <dir>` reads a capture directory, as written by `scripts/capture.sh`, and prints one JSON document on standard output.
+
+| File | Command on the target |
+|---|---|
+| `threads-v.txt`, read if present | `pidin -v -F "%a %b %N %h %J %B"` |
+| `threads.txt`, read otherwise | `pidin -F "%a %b %N %h %J %B"` |
+| `channels.txt` | `pidin channels` |
+| `fds.txt` | `timeout 5 pidin fds` |
+
+With `-v` the Blocked column also names the server and the connection, and MUTEX values are not cut.
+
+| Field | Content |
+|---|---|
+| `threadsVerbose` | The threads come from `threads-v.txt` |
+| `sources` | `ok`, `partial`, `missing` or `error` for `threads`, `channels` and `fds`. `timeout` is reserved for the collection over SSH |
+| `warnings` | What could not be read |
+| `processes[]` | `pid`, `name`, `path`; `seenIn`: the files that list the process; `partial`: a line of the thread list with its pid was left out, a repeated thread included. A pid seen only in lines left out is a process with `partial` and no threads |
+| `processes[].threads[]` | `tid`, `name`, `state`; `blockedRaw`: the Blocked column as printed; `wait`: what the thread waits for |
+| `processes[].channels[]` | `chid`, `flags`, `pulseQ`, `sendQ`, `receiveQ`, `replyQ`, `type`. `pidin` prints `chid` and `flags` in hex |
+| `processes[].connections[]` | One per line of `pidin fds`: `fd` (`id`, `side`), `serverPid`, `kind`, `raw`. `CHANNEL` adds `serverName` and `chid`; `MOUNT` adds `offset` and `target`; `FILE` adds `mode`, `offset` and `target`; `OTHER` adds the same when the text has that form |
+
+`wait.type` is `process` for SEND and REPLY: `kind`, the server `pid`, and with `-v` also `name`, `coid`, `chid` and `scoid`; `channel` for RECEIVE: `chid`; `mutex`: `addr`, `ownerPid`, `ownerTid` and `count`; `sync` for CONDVAR and SEM: `kind` and `addr`; `thread` for JOIN: `tid`. A field that is not known is left out. A value that `pidin` may have cut never gives a number that may be incomplete, and neither does the last line of a file without a final line end, which may have been cut.
+
+A line that cannot be read is left out and makes its file `partial`, as does a line that repeats a thread, a chid or an fd already read: the first one is kept. Each warning also goes to standard error as `ipcdoctor: warning: <text>`. A warning about a line reads `<file>:<line>: <message>: '<quote>'`. The quote is the line, or the Blocked value for a warning about it, cut to 80 bytes, with `?` for each byte outside printable ASCII.
+
+Without a readable thread list nothing is printed on standard output. A missing or unreadable `channels.txt` or `fds.txt` only shows in `sources` and `warnings`.
+
+Exit status: 0 the JSON was printed, with or without warnings, or the help asked for with `--help`; 2 any error, such as a usage error, no readable thread list, a failed write to standard output, or no memory left. 1 is reserved for the `check` command: deadlock found.
+
 ## Configuration
 
 Environment variables read by the scripts:
@@ -77,8 +123,21 @@ Exit status of the scripts: 0 success, 1 failure, 2 usage error or invalid varia
 | `demo/` | C programs for the target: `audio-srv`, `config-srv`, `demo-client`, `mutex-demo` |
 | `scripts/` | Host scripts: build, deploy, scenarios, capture, reduction, repository check |
 | `testdata/pidin/` | Reduced `pidin` output for each scenario, with the expected verdict in `EXPECTED.md` |
+| `src/main/kotlin/` | Host tool: `pidin` parser, snapshot model, command line |
+| `src/test/kotlin/` | Tests of the host tool |
+| `gw`, `gradlew`, `gradle/`, `*.gradle.kts`, `gradle.properties` | Gradle build |
+| `.github/workflows/` | CI: builds and tests the host tool |
 
 ## Development
+
+Build and run the tests:
+
+```bash
+./gw build
+IPCD_RAW_SAMPLES=<dir> ./gw test
+```
+
+The second command adds a test on whole `pidin` outputs of an idle target, kept outside the repository: `pidin.txt`, `pidin-F.txt`, `pidin-channels.txt` and `pidin-fds.txt` in `<dir>`, from `pidin`, `pidin -F "%a %b %N %h %J %B"`, `pidin channels` and `pidin fds`. The test checks counts taken from those files. Without the variable it is skipped. The CI builds with Temurin 21.
 
 To refresh the test data of a scenario, capture it and keep only the processes the tests need:
 

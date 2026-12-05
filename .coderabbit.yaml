@@ -1,16 +1,66 @@
+---
 language: en-US
 reviews:
   profile: assertive
   path_filters:
-    - "!testdata/**"
+    - "!testdata/**/*.txt"
     - "!src/main/resources/web/vendor/**"
     - "!gradle/wrapper/**"
     - "!gradlew"
     - "!gradlew.bat"
   path_instructions:
     - path: "**/*.md"
-      instructions: "Report only factual errors, such as wrong commands, paths or options, or false statements. Do not ask for more documentation. Do not suggest wording, formatting or style changes."
+      instructions: >-
+        Report only factual errors, such as wrong commands, paths or options,
+        or false statements. Do not ask for more documentation. Do not suggest
+        wording, formatting or style changes.
     - path: "demo/**"
-      instructions: "C for QNX OS 8.0, built with qcc. The deadlocks caused by config-srv --mode buggy, audio-srv --lock-across-send and mutex-demo are intentional fixtures for the host tool: do not report them. Review everything else strictly: correctness, error handling, races, and anything that makes a scenario non-deterministic."
+      instructions: >-
+        C for QNX OS 8.0, built with qcc. The deadlocks caused by config-srv
+        --mode buggy, audio-srv --lock-across-send and mutex-demo are
+        intentional fixtures for the host tool: do not report them. Review
+        everything else strictly: correctness, error handling, races, and
+        anything that makes a scenario non-deterministic.
     - path: "scripts/**"
-      instructions: "Bash and Python on a Linux host that drive a QNX OS 8.0 QEMU target over SSH. Review strictly: correctness, error handling, quoting, set -euo pipefail, handling of untrusted input and of output read from the target. Flag hard-coded personal paths and anything that could copy QNX SDP files into the repository."
+      instructions: >-
+        Bash and Python on a Linux host that drive a QNX OS 8.0 QEMU target
+        over SSH. Review strictly: correctness, error handling, quoting,
+        set -euo pipefail, handling of untrusted input and of output read from
+        the target. Flag hard-coded personal paths and anything that could
+        copy QNX SDP files into the repository.
+    - path: "gw"
+      instructions: >-
+        Bash wrapper that runs gradlew with GRADLE_USER_HOME set to
+        .gradle-home inside the repository. Review strictly: quoting,
+        set -euo pipefail, hard-coded personal paths.
+    - path: "src/main/**/*.kt"
+      instructions: >-
+        Kotlin host tool for Linux, Java 21 bytecode. The pidin package parses
+        text produced on another machine. Review strictly that no input can
+        make a parser throw, hang, read without bounds or drop a row without a
+        warning, and that a value cut by pidin is never read as complete.
+        Review error handling and exit status: 0 success, 2 any error, 1
+        reserved for a deadlock found by the check command. Flag any output of
+        durations or performance figures of the target. Do not ask for KDoc on
+        declarations whose name says what they do.
+    - path: "src/test/**/*.kt"
+      instructions: >-
+        JUnit 5 tests. testdata/pidin/**/*.txt is real pidin output, excluded
+        from review: expected values come from those files and from the
+        EXPECTED.md next to them. RawSamplesTest runs only when
+        IPCD_RAW_SAMPLES points to full captures kept outside the repository.
+        Flag tests that cannot fail, tests that depend on the machine or on
+        execution order, and missing cases for malformed input. Do not ask to
+        replace literal expected values with constants.
+    - path: "**/*.gradle.kts"
+      instructions: >-
+        Gradle 9 Kotlin DSL, one module, built with JDK 21 or later for Java
+        21 bytecode. Flag dynamic or unpinned versions, repositories other
+        than Maven Central, tasks that write outside the project directory,
+        and anything that needs the QNX SDP.
+    - path: ".github/**"
+      instructions: >-
+        CI builds and tests the host tool only. It must never download,
+        install or use the QNX SDP, and never publish binaries built with qcc.
+        Flag actions not pinned to a commit SHA, permissions wider than
+        contents: read, and jobs without a timeout.
