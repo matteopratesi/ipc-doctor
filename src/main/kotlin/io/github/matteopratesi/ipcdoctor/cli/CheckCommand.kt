@@ -76,7 +76,8 @@ internal class CheckCommand(private val out: PrintStream, private val host: Host
         "Looks for deadlocks on a target over ssh, through an executable, or in saved captures."
 
     override fun run() {
-        usageProblem()?.let { throw UsageError(it) }
+        // With the context of this command, the usage printed is that of check.
+        usageProblem()?.let { throw UsageError(it).apply { context = currentContext } }
         val gate = ShutdownGate()
         val report = if (from.isEmpty()) {
             live(gate)

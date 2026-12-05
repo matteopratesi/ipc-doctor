@@ -110,6 +110,7 @@ class CheckCliTest {
             val result = ipcdoctor(args)
             assertEquals(2, result.status, "$args")
             assertEquals("", result.out, "$args")
+            assertTrue(result.err.startsWith("Usage: ipcdoctor check [<options>] [<destination>]\n"), result.err)
             assertTrue("Error: " in result.err, "$args: ${result.err}")
         }
         val hundred = listOf("check") + List(100) { listOf("--from", "$TESTDATA/ok-idle") }.flatten()
