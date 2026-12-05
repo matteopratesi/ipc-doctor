@@ -154,4 +154,4 @@ esac
 EOF
 }
 
-remote_script | "$IPCD_SSH" "sh -s -- '$IPCD_REMOTE_DIR' '$1'"
+remote_script | ipcd_ssh "sh -s -- '$IPCD_REMOTE_DIR' '$1'"

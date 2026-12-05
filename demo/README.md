@@ -21,4 +21,4 @@ Programs for QNX OS 8.0 that put the target in a known state. The deadlocks are 
 
 `scenario.sh` waits for the state in the table, then prints the demo threads. It fails if the state is not reached. `stop` sends SIGTERM, then SIGKILL, to `config-srv`, `audio-srv`, `demo-client` and `mutex-demo`, in this order.
 
-The scripts read `IPCD_SSH`, `IPCD_REMOTE_DIR` and `QNX_ENV`; defaults in `scripts/env.sh`.
+The scripts read `IPCD_SSH`, `IPCD_SSH_TIMEOUT`, `IPCD_REMOTE_DIR` and `QNX_ENV`; defaults in `scripts/env.sh`.

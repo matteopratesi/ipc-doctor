@@ -14,9 +14,9 @@ done
 for prog in "${IPCD_PROGRAMS[@]}"; do
   src=$IPCD_BUILD_DIR/$prog
   dest=$IPCD_REMOTE_DIR/$prog
-  "$IPCD_SSH" "mkdir -p '$IPCD_REMOTE_DIR' && cat >'$dest.new' && chmod 755 '$dest.new' && mv -f '$dest.new' '$dest'" <"$src"
+  ipcd_ssh "mkdir -p '$IPCD_REMOTE_DIR' && cat >'$dest.new' && chmod 755 '$dest.new' && mv -f '$dest.new' '$dest'" <"$src"
   want=$(md5sum <"$src")
-  got=$(ipcd_remote "md5sum <'$dest'")
+  got=$(ipcd_ssh "md5sum <'$dest'" </dev/null)
   [[ ${want%% *} == "${got%% *}" ]] || ipcd_die "checksum mismatch: $dest"
   echo "deployed $dest"
 done
