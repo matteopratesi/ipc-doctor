@@ -40,6 +40,12 @@ ipcd_dots_re='(^|/)\.\.?(/|$)'
 IPCD_REMOTE_DIR=${IPCD_REMOTE_DIR%/}
 unset ipcd_path_re ipcd_dots_re
 
+# Remote shell command that fails unless IPCD_REMOTE_DIR is a directory, not a
+# symlink, owned by the SSH user and not writable by group or others. Programs
+# and logs are written there as root: nobody else may plant links in it.
+ipcd_dir_check="{ [ -d '$IPCD_REMOTE_DIR' ] && [ ! -L '$IPCD_REMOTE_DIR' ] && [ -O '$IPCD_REMOTE_DIR' ] && ls -ld '$IPCD_REMOTE_DIR' | grep -q '^d....-..-'; } ||
+  { echo '$IPCD_REMOTE_DIR must be a directory owned by the SSH user and not writable by others (scripts/deploy-demo.sh creates it)' >&2; exit 1; }"
+
 # Runs $1 as a shell command on the target, with stdin and stdout passed
 # through, and stops it after IPCD_SSH_TIMEOUT seconds. Fails with a message
 # if the command fails or times out.

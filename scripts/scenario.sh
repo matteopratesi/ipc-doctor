@@ -154,4 +154,10 @@ esac
 EOF
 }
 
-remote_script | ipcd_ssh "sh -s -- '$IPCD_REMOTE_DIR' '$1'"
+# Starting a scenario writes logs to the remote directory.
+case $1 in
+  stop | status) remote="sh -s -- '$IPCD_REMOTE_DIR' '$1'" ;;
+  *) remote="$ipcd_dir_check
+sh -s -- '$IPCD_REMOTE_DIR' '$1'" ;;
+esac
+remote_script | ipcd_ssh "$remote"
