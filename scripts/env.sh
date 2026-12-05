@@ -40,11 +40,50 @@ ipcd_dots_re='(^|/)\.\.?(/|$)'
 IPCD_REMOTE_DIR=${IPCD_REMOTE_DIR%/}
 unset ipcd_path_re ipcd_dots_re
 
-# Remote shell command that fails unless IPCD_REMOTE_DIR is a directory, not a
-# symlink, owned by the SSH user and not writable by group or others. Programs
-# and logs are written there as root: nobody else may plant links in it.
-ipcd_dir_check="{ [ -d '$IPCD_REMOTE_DIR' ] && [ ! -L '$IPCD_REMOTE_DIR' ] && [ -O '$IPCD_REMOTE_DIR' ] && ls -ld '$IPCD_REMOTE_DIR' | grep -q '^d....-..-'; } ||
-  { echo '$IPCD_REMOTE_DIR must be a directory owned by the SSH user and not writable by others (scripts/deploy-demo.sh creates it)' >&2; exit 1; }"
+# Remote shell script, run with sh -s, that exits with 1 unless no other user
+# can change what is written to IPCD_REMOTE_DIR as root. It must be a directory, not a symlink,
+# not writable by group or others. Every path entry up to /, along the path as
+# given and along the resolved one, must belong to root or to the SSH user.
+# Those directories must not be writable by group or others unless sticky,
+# like /tmp. Symlinks on the path, like /tmp on the QNX image, are allowed.
+ipcd_dir_check="d='$IPCD_REMOTE_DIR'
+$(
+  cat <<'EOF'
+uid=$(id -u) || exit 1
+dir_bad() {
+  echo "$d is not safe to write as root: $* (scripts/deploy-demo.sh creates it)" >&2
+  exit 1
+}
+# $1: path entry, $2: 1 for the directory itself. ls -ldn does not follow a
+# symlink in the last entry.
+dir_entry() {
+  info=$(ls -ldn "$1") || exit 1
+  mode=${info%% *}
+  owner=$(printf '%s\n' "$info" | awk '{ print $3 }')
+  [ "$owner" = 0 ] || [ "$owner" = "$uid" ] || dir_bad "$1 belongs to uid $owner"
+  case $mode in
+    l*) ;;
+    ?????w????* | ????????w?*)
+      [ "$2" != 1 ] || dir_bad "it is writable by group or others"
+      case $mode in
+        ?????????[tT]*) ;;
+        *) dir_bad "$1 is writable by group or others and not sticky" ;;
+      esac
+      ;;
+  esac
+}
+[ -d "$d" ] && [ ! -L "$d" ] || dir_bad "not a directory"
+real=$(cd -P "$d" && pwd -P) || exit 1
+for full in "$d" "$real"; do
+  p=$full
+  while [ -n "$p" ]; do
+    if [ "$p" = "$full" ]; then dir_entry "$p" 1; else dir_entry "$p"; fi
+    p=${p%/*}
+  done
+  dir_entry /
+done
+EOF
+)"
 
 # Runs $1 as a shell command on the target, with stdin and stdout passed
 # through, and stops it after IPCD_SSH_TIMEOUT seconds. Fails with a message
@@ -75,9 +114,12 @@ ipcd_ssh() (
     kill -s "$caught" "$BASHPID"
     exit $((128 + $(kill -l "$caught")))
   fi
+  # Messages show the first line of a multi-line command.
+  cmd=${1%%$'\n'*}
+  [[ $cmd == "$1" ]] || cmd+=" ..."
   case $rc in
     0) ;;
-    124) ipcd_die "remote command timed out (IPCD_SSH_TIMEOUT=$IPCD_SSH_TIMEOUT): $1" ;;
-    *) ipcd_die "remote command failed with exit status $rc: $1" ;;
+    124) ipcd_die "remote command timed out (IPCD_SSH_TIMEOUT=$IPCD_SSH_TIMEOUT): $cmd" ;;
+    *) ipcd_die "remote command failed with exit status $rc: $cmd" ;;
   esac
 )

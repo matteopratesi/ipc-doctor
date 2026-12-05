@@ -11,12 +11,18 @@ for prog in "${IPCD_PROGRAMS[@]}"; do
   [[ -f $IPCD_BUILD_DIR/$prog ]] || ipcd_die "missing $IPCD_BUILD_DIR/$prog: run scripts/build-demo.sh"
 done
 
-ipcd_ssh "mkdir -p '$IPCD_REMOTE_DIR' && $ipcd_dir_check" </dev/null
+ipcd_ssh "mkdir -p '$IPCD_REMOTE_DIR' && sh -s" <<<"$ipcd_dir_check"
 
+# mktemp creates the staging file and fails on an existing entry, so the write
+# cannot follow a planted symlink.
 for prog in "${IPCD_PROGRAMS[@]}"; do
   src=$IPCD_BUILD_DIR/$prog
   dest=$IPCD_REMOTE_DIR/$prog
-  ipcd_ssh "rm -f '$dest.new' && cat >'$dest.new' && chmod 755 '$dest.new' && mv -f '$dest.new' '$dest'" <"$src"
+  # shellcheck disable=SC2016 # $t is expanded on the target.
+  ipcd_ssh "t=\$(mktemp '$IPCD_REMOTE_DIR/.$prog.XXXXXX') || exit 1
+if cat >\"\$t\" && chmod 755 \"\$t\" && mv -f \"\$t\" '$dest'; then exit 0; fi
+rm -f \"\$t\"
+exit 1" <"$src"
   want=$(md5sum <"$src")
   got=$(ipcd_ssh "md5sum <'$dest'" </dev/null)
   [[ ${want%% *} == "${got%% *}" ]] || ipcd_die "checksum mismatch: $dest"
