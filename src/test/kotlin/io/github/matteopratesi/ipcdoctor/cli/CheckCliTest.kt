@@ -381,6 +381,13 @@ class CheckCliTest {
             listOf("-p", "2222", "-p", "3333", "qnx-target"),
             listOf("-i", "/nonexistent/a", "-i", "/nonexistent/b", "qnx-target"),
             listOf("-p2222", "-p", "2222", "qnx-target"),
+            // A Unicode space, or bytes that the JVM could not read in the charset of the locale.
+            listOf("qnx\u00a0target"),
+            listOf("qnx\u3000target"),
+            listOf("qnx-target\ufffd"),
+            listOf("-i", "/nonexistent/\ufffd", "qnx-target"),
+            listOf("-o", "HostKeyAlias=\ufffd", "qnx-target"),
+            listOf("--ssh-command", "/nonexistent/\ufffd"),
         )
         for (args in cases) {
             val result = ipcdoctor(listOf("check") + args, direct)

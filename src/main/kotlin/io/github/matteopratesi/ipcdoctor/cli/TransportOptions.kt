@@ -40,7 +40,7 @@ internal class TransportOptions : OptionGroup() {
         "--ssh-command",
         metavar = "<executable>",
         help = "Instead of ssh: an executable that runs its only argument as a shell command on the target",
-    ).convert { value -> if (value.isEmpty()) fail("empty executable") else value }
+    ).convert { value -> SshCommand.executableProblem(value)?.let { fail(it) } ?: value }
 
     val timeout: Int? by option(
         "--timeout",

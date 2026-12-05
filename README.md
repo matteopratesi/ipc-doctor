@@ -225,6 +225,7 @@ ssh -o BatchMode=yes [-p <port>] [-i <file>] [-o <option>]... -o UpdateHostKeys=
 - `UpdateHostKeys=no` keeps `ssh` from adding keys of a known host to `known_hosts`. It comes after the options of the user, who can change it.
 - Each `-o` goes to `ssh` as it is, one argument. No value of the user is part of the command run on the target.
 - `--ssh-command` is an executable, not a command line: it is not split on spaces, and it gets the command for the target as its only argument.
+- The destination cannot start with `-` or have spaces of any kind, U+00A0 included, or control characters. It and the values of `-i`, `-o` and `--ssh-command` must be text in the charset of the locale, ASCII with `LC_ALL=C`: otherwise `ssh` would get other bytes. Such a value is a usage error.
 
 ## Limits
 
