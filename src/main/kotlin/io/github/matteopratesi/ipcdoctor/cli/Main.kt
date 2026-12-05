@@ -43,7 +43,7 @@ fun main(args: Array<String>) {
     exitProcess(run(args, out, System.err))
 }
 
-/** What the check command takes from the machine. Tests replace it. */
+/** What the check and watch commands take from the machine. Tests replace it. */
 internal class Host(
     val sshProgram: String = "ssh",
     val pause: (Long) -> Unit = Thread::sleep,
@@ -52,7 +52,7 @@ internal class Host(
 
 /** Runs the command line [args] and returns the exit status. Writes only to [out] and [err]. */
 internal fun run(args: Array<String>, out: PrintStream, err: PrintStream, host: Host = Host()): Int {
-    val command = IpcDoctor().subcommands(SnapshotCommand(out), CheckCommand(out, host))
+    val command = IpcDoctor().subcommands(SnapshotCommand(out), CheckCommand(out, host), WatchCommand(out, host))
     command.context {
         echoMessage = { _, message, newline, toErr ->
             val stream = if (toErr) err else out
