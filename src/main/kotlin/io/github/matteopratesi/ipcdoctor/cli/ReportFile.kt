@@ -20,7 +20,9 @@ import java.util.HexFormat
 /**
  * The report file, written to a temporary file in the same directory and renamed over it: a
  * reader sees the old file or the new one, never half of one. A symbolic link, a directory, a
- * FIFO or a device at the path is neither written nor replaced. The directory is never created.
+ * FIFO or a device at the path when the write starts is neither written nor replaced. A symbolic
+ * link that appears there during the write is replaced, not the file it points to: the rename
+ * replaces the entry. The directory is never created.
  */
 internal object ReportFile {
     private val random = SecureRandom()

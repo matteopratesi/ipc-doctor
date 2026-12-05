@@ -202,7 +202,7 @@ A thread has `pid`, `process`, `tid`, `thread`, `state` and, when known, `on`, w
 
 Warnings go to standard error as `ipcdoctor: warning: <text>`, and to the report. The warnings of a sample name the outputs as the files of a capture, `threads-v.txt`, `channels.txt` and `fds.txt`, also on a target. A failed sample goes to standard error as `ipcdoctor: <reason>`: in text nothing goes to standard output, in JSON the report has `verdict` `ERROR`.
 
-`--report <file>` writes the JSON report to the file as well, `ERROR` included, but not after a usage error. The directory must exist: it is not created. The report goes to a temporary file in the same directory, which then replaces the file whole. A symbolic link, a directory, a FIFO or a device is refused and left as it is.
+`--report <file>` writes the JSON report to the file as well, `ERROR` included, but not after a usage error. The directory must exist: it is not created. The report goes to a temporary file in the same directory, which then replaces the file whole. A symbolic link, a directory, a FIFO or a device at the path when the write starts is refused and left as it is. A symbolic link that appears there during the write is replaced, not the file it points to: the rename replaces the entry.
 
 Exit status:
 
