@@ -10,7 +10,7 @@ data class Blocked(val wait: Wait?, val warning: String? = null)
 
 /**
  * Reads the Blocked column of `pidin -F "%a %b %N %h %J %B"`, with or without `-v`.
- * Numbers are decimal. A value that may be cut never gives a pid or a tid that may be incomplete.
+ * Numbers are decimal. A value that may be cut never gives a number that may be incomplete.
  */
 object BlockedParser {
     private val NUMBER = Regex("""\d+""")
@@ -23,20 +23,24 @@ object BlockedParser {
     )
     private val SYNC = Regex("""\((?:0x)?(?<paren>[0-9a-fA-F]+)\)|(?:0x)?(?<bare>[0-9a-fA-F]+)""")
     private val NEEDS_VALUE = setOf(ThreadState.SEND, ThreadState.REPLY, ThreadState.MUTEX, ThreadState.JOIN)
+    private val NUMBERED = setOf(ThreadState.RECEIVE, ThreadState.SEND, ThreadState.REPLY, ThreadState.JOIN)
 
-    /**
-     * [value] is the column without the spaces around it. [cut] is true when the value may have
-     * lost its end: the line fills the column and does not end with a space.
-     */
+    /** [value] is the column without the spaces around it. [cut] is true when the value may have lost its end. */
     fun parse(state: String, value: String, cut: Boolean): Blocked = when {
         value.isEmpty() -> Blocked(null, if (state in NEEDS_VALUE) "$state without a value" else null)
-        state == ThreadState.RECEIVE -> number(value)?.let { Blocked(Wait.OnChannel(it)) } ?: unknown(state)
-        state == ThreadState.JOIN -> number(value)?.let { Blocked(Wait.OnThread(it)) } ?: unknown(state)
-        state == ThreadState.SEND -> process(Wait.OnProcess.Kind.SEND, value, cut)
-        state == ThreadState.REPLY -> process(Wait.OnProcess.Kind.REPLY, value, cut)
-        state == ThreadState.MUTEX -> MutexValue.parse(value, cut)
-        state == ThreadState.CONDVAR -> sync(Wait.OnSync.Kind.CONDVAR, value)
-        state == ThreadState.SEM -> sync(Wait.OnSync.Kind.SEM, value)
+        // A number that ends a value that may be cut may have lost digits.
+        cut && state in NUMBERED && NUMBER.matches(value) -> mayBeCut(state)
+        else -> read(state, value, cut)
+    }
+
+    private fun read(state: String, value: String, cut: Boolean): Blocked = when (state) {
+        ThreadState.RECEIVE -> number(value)?.let { Blocked(Wait.OnChannel(it)) } ?: unknown(state)
+        ThreadState.JOIN -> number(value)?.let { Blocked(Wait.OnThread(it)) } ?: unknown(state)
+        ThreadState.SEND -> process(Wait.OnProcess.Kind.SEND, value, cut)
+        ThreadState.REPLY -> process(Wait.OnProcess.Kind.REPLY, value, cut)
+        ThreadState.MUTEX -> MutexValue.parse(value, cut)
+        ThreadState.CONDVAR -> sync(Wait.OnSync.Kind.CONDVAR, value, cut)
+        ThreadState.SEM -> sync(Wait.OnSync.Kind.SEM, value, cut)
         else -> Blocked(null)
     }
 
@@ -77,15 +81,23 @@ object BlockedParser {
     private fun connId(match: MatchResult, id: String, side: String): ConnId? =
         match.int(id)?.let { ConnId(it, match.text(side) == "s") }
 
-    private fun sync(kind: Wait.OnSync.Kind, value: String): Blocked {
+    // Only the address in parentheses is complete in a value that may be cut.
+    private fun sync(kind: Wait.OnSync.Kind, value: String, cut: Boolean): Blocked {
         val match = SYNC.matchEntire(value)
-        val hex = match?.let { it.text("paren") ?: it.text("bare") }
-        return if (hex == null) unknown(kind.name) else Blocked(Wait.OnSync(kind, "0x" + hex.lowercase()))
+        val paren = match?.text("paren")
+        val hex = paren ?: match?.text("bare")
+        return when {
+            hex == null -> unknown(kind.name)
+            cut && paren == null -> mayBeCut(kind.name)
+            else -> Blocked(Wait.OnSync(kind, "0x" + hex.lowercase()))
+        }
     }
 
     private fun number(text: String): Int? = if (NUMBER.matches(text)) text.toIntOrNull() else null
 
     private fun unknown(state: String) = Blocked(null, "$state value not understood")
+
+    private fun mayBeCut(state: String) = Blocked(null, "$state value may be cut")
 }
 
 /** MUTEX: `(0xaddr)`, then the owner as `pid-tid` or `name(pid)-tid`, then `#count`. */

@@ -148,6 +148,27 @@ class BlockedParserTest {
     }
 
     @Test
+    fun numberEndingACutValueIsNotRead() {
+        val cases = listOf(
+            "RECEIVE" to "1",
+            "JOIN" to "2",
+            "SEND" to "6508566",
+            "REPLY" to "652495",
+            "SEM" to "3f5e55f1d8",
+            "CONDVAR" to "0x3f5e40234c",
+        )
+        for ((state, value) in cases) {
+            assertEquals(Blocked(null, "$state value may be cut"), BlockedParser.parse(state, value, cut = true))
+        }
+        // A parenthesis closes the number.
+        assertClean(
+            Wait.OnSync(Wait.OnSync.Kind.CONDVAR, "0x3f5e40234c"),
+            BlockedParser.parse("CONDVAR", "(0x3f5e40234c)", cut = true),
+        )
+        assertClean(Wait.OnProcess(REPLY, 12, "srv"), BlockedParser.parse("REPLY", "srv(12)", cut = true))
+    }
+
+    @Test
     fun emptyValueWarnsOnlyWhenAValueIsNeeded() {
         assertClean(null, BlockedParser.parse("RECEIVE", "", cut = false))
         assertClean(null, BlockedParser.parse("CONDVAR", "", cut = false))
@@ -201,14 +222,16 @@ class BlockedParserTest {
         assertEquals(STATES.size * 2 * values.size, parsed)
     }
 
-    // A value that may be cut never gives a tid that is not followed by a space, nor a scoid without its "s".
+    // A value that may be cut never gives the number it ends with: a bare number or address, a tid
+    // not followed by a space, a scoid without its "s".
     private fun checkCut(value: String, cut: Boolean, blocked: Blocked) {
         val wait = blocked.wait
-        if (cut && wait is Wait.OnMutex && wait.ownerTid != null) {
-            assertTrue(" #" in value, "MUTEX '$value'")
-        }
-        if (cut && wait is Wait.OnProcess && wait.scoid != null) {
-            assertTrue(value.endsWith("s"), "'$value'")
+        if (cut) {
+            assertTrue(wait !is Wait.OnChannel && wait !is Wait.OnThread, "'$value'")
+            if (wait is Wait.OnSync) assertTrue(value.endsWith(")"), "'$value'")
+            if (wait is Wait.OnProcess) assertTrue(value.any { it !in '0'..'9' }, "'$value'")
+            if (wait is Wait.OnProcess && wait.scoid != null) assertTrue(value.endsWith("s"), "'$value'")
+            if (wait is Wait.OnMutex && wait.ownerTid != null) assertTrue(" #" in value, "MUTEX '$value'")
         }
     }
 

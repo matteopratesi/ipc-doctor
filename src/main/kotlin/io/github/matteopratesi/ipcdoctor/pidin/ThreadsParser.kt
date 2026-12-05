@@ -79,7 +79,8 @@ object ThreadsParser {
         private fun add(line: Line, pid: Int, tid: Int, state: String, shift: Int) {
             val text = line.text
             val blocked = PidinText.clean(slice(text, columns.blocked + shift, text.length))
-            val cut = !text.endsWith(' ') && (!columns.padded || text.length == columns.length + shift)
+            // pidin pads every line to the header: a shorter one lost its end.
+            val cut = !text.endsWith(' ') && (!columns.padded || text.length <= columns.length + shift)
             val parsed = BlockedParser.parse(state, PidinText.utf8(blocked), cut)
             parsed.warning?.let { warnings.add(line, it, blocked) }
             val name = field(text, columns.threadName + shift, columns.state + shift)

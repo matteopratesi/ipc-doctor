@@ -52,9 +52,11 @@ class ThreadsParserTest {
         val padded = parse(text(SAMPLE))
         val stripped = parse(text(SAMPLE.map { it.trimEnd(' ') }))
         assertEquals(SourceStatus.OK, stripped.status)
-        assertEquals(emptyList(), stripped.warnings)
         assertEquals(summary(padded), summary(stripped))
-        // The line now ends with the value: the scoid may be cut.
+        // Each line now ends with its value, which may be cut: the chid and the scoid.
+        assertEquals(listOf("threads.txt:2: RECEIVE value may be cut: '1'"), stripped.warnings)
+        assertEquals(Wait.OnChannel(1), padded.thread(1, 1).wait)
+        assertEquals(null, stripped.thread(1, 1).wait)
         val wait = Wait.OnProcess(REPLY, 6508566, "audio-srv", ConnId(1, true), 1, ConnId(1, false))
         assertEquals(wait, padded.thread(6541336, 1).wait)
         assertEquals(wait.copy(scoid = null), stripped.thread(6541336, 1).wait)
@@ -262,6 +264,28 @@ class ThreadsParserTest {
             ),
             parsed.warnings,
         )
+    }
+
+    @Test
+    fun fileCutInsideTheValueOfItsLastLine() {
+        // As `head -c` leaves it: the line is shorter than the header and ends with the cut value.
+        val reply = line(6508566, 1, "audio-srv", "rx-0", "REPLY", "6524951")
+        val mutex = line(7000086, 2, "mutex-demo", "worker-ab", "MUTEX", "(0x560d0cb010) 7000086-03 #0")
+        val cases = listOf(
+            Triple(reply.take(74), null, "REPLY value may be cut: '652495'"),
+            Triple(
+                mutex.take(92),
+                Wait.OnMutex("0x560d0cb010", 7000086),
+                "MUTEX owner tid may be cut: '(0x560d0cb010) 7000086-0'",
+            ),
+            Triple(mutex.take(88), Wait.OnMutex("0x560d0cb010"), "MUTEX owner pid may be cut: '(0x560d0cb010) 70000'"),
+        )
+        for ((cut, wait, warning) in cases) {
+            val parsed = parse(text(listOf(HEADER, PROCNTO, cut)).removeSuffix("\n"))
+            assertEquals(SourceStatus.OK, parsed.status, cut)
+            assertEquals(wait, parsed.value.processes.last().threads.single().wait, cut)
+            assertEquals(listOf("threads.txt:3: $warning"), parsed.warnings)
+        }
     }
 
     private fun parse(text: String) = ThreadsParser.parse(text, "threads.txt")
