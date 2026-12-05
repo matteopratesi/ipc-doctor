@@ -10,8 +10,7 @@ data class Blocked(val wait: Wait?, val warning: String? = null)
 
 /**
  * Reads the Blocked column of `pidin -F "%a %b %N %h %J %B"`, with or without `-v`.
- * Numbers are decimal. A value that may be cut never gives a number that may be incomplete,
- * other than the MUTEX count after `#`.
+ * Numbers are decimal. A value that may be cut never gives a number that may be incomplete.
  */
 object BlockedParser {
     private val NUMBER = Regex("""\d+""")
@@ -142,10 +141,12 @@ private object MutexValue {
         val pid = match.int("npid") ?: match.int("pid")
         // The tid is complete when a space follows it, or when nothing was cut.
         val tid = if (match.text("hash") != null || !cut) match.int("tid") else null
+        // The count ends the value: if it may be cut, it is left out without a warning, as after a bare "#".
+        val count = if (cut) null else match.text("count")?.toIntOrNull()
         return when {
             pid == null -> Owner(warning = NOT_UNDERSTOOD)
             tid == null -> Owner(pid, warning = "MUTEX owner tid may be cut")
-            else -> Owner(pid, tid, match.text("count")?.toIntOrNull())
+            else -> Owner(pid, tid, count)
         }
     }
 

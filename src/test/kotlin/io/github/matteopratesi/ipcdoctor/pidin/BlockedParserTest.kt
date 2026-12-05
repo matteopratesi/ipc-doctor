@@ -15,10 +15,14 @@ import kotlin.test.assertTrue
 
 class BlockedParserTest {
     @Test
-    fun mutexWithSevenDigitPidFillsTheColumnAndIsComplete() {
+    fun mutexCountEndingACutValueIsLeftOut() {
+        // It may have lost digits, as #12 cut to #1. No warning, as for a "#" without digits.
+        for (value in listOf("(0x560d0cb010) 7000086-03 #0", "(0x560d0cb010) 7000086-03 #1")) {
+            assertClean(Wait.OnMutex("0x560d0cb010", 7000086, 3), BlockedParser.parse("MUTEX", value, cut = true))
+        }
         assertClean(
-            Wait.OnMutex("0x560d0cb010", 7000086, 3, 0),
-            BlockedParser.parse("MUTEX", "(0x560d0cb010) 7000086-03 #0", cut = true),
+            Wait.OnMutex("0x560d0cb010", 7000086, 3, 1),
+            BlockedParser.parse("MUTEX", "(0x560d0cb010) 7000086-03 #1", cut = false),
         )
     }
 
@@ -239,7 +243,7 @@ class BlockedParserTest {
     }
 
     // A value that may be cut never gives the number it ends with: a bare number or address, a pid
-    // in a parenthesis left open, a tid not followed by a space, a scoid without its "s".
+    // in a parenthesis left open, a tid not followed by a space, a scoid without its "s", a count.
     private fun checkCut(value: String, blocked: Blocked) {
         val wait = blocked.wait
         assertTrue(wait !is Wait.OnChannel && wait !is Wait.OnThread, "'$value'")
@@ -247,6 +251,7 @@ class BlockedParserTest {
         if (wait is Wait.OnProcess) assertTrue(value.lastIndexOf('(') < value.lastIndexOf(')'), "'$value'")
         if (wait is Wait.OnProcess && wait.scoid != null) assertTrue(value.endsWith("s"), "'$value'")
         if (wait is Wait.OnMutex && wait.ownerTid != null) assertTrue(" #" in value, "MUTEX '$value'")
+        if (wait is Wait.OnMutex) assertEquals(null, wait.count, "MUTEX '$value'")
     }
 
     private fun mutations(value: String, random: Random): List<String> = value.indices.flatMap { i ->

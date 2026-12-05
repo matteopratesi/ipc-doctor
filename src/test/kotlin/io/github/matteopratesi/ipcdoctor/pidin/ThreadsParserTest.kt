@@ -71,7 +71,7 @@ class ThreadsParserTest {
         val wait = Wait.OnProcess(REPLY, 6508566, "audio-srv", ConnId(1, true), 1, ConnId(1, false))
         assertEquals(wait, padded.thread(6541336, 1).wait)
         assertEquals(wait.copy(scoid = null), stripped.thread(6541336, 1).wait)
-        assertEquals(Wait.OnMutex("0x560d0cb010", 7000086, 3, 0), stripped.thread(7000086, 2).wait)
+        assertEquals(Wait.OnMutex("0x560d0cb010", 7000086, 3), stripped.thread(7000086, 2).wait)
     }
 
     @Test
@@ -97,7 +97,8 @@ class ThreadsParserTest {
         assertEquals(SourceStatus.OK, parsed.status)
         assertEquals("in6m_free taskq", parsed.thread(163853, 5).name)
         assertEquals("0123456789abcdefghij", parsed.thread(7000086, 3).name)
-        assertEquals(Wait.OnMutex("0x560d0cb008", 7000086, 2, 0), parsed.thread(7000086, 3).wait)
+        // The value fills the column: the count at its end may be cut.
+        assertEquals(Wait.OnMutex("0x560d0cb008", 7000086, 2), parsed.thread(7000086, 3).wait)
     }
 
     @Test

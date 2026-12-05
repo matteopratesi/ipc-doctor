@@ -85,11 +85,13 @@ class TestdataTest {
     fun mutexDeadlock() {
         for (verbose in listOf(true, false)) {
             val demo = snapshot("mutex-deadlock", verbose).process(7000086)
+            // Without -v the values fill the column: the count at their end may be cut.
+            val count = if (verbose) 0 else null
             assertEquals(
                 listOf(
                     "main" to Wait.OnThread(2),
-                    "worker-ab" to Wait.OnMutex("0x560d0cb010", 7000086, 3, 0),
-                    "0123456789abcdefghij" to Wait.OnMutex("0x560d0cb008", 7000086, 2, 0),
+                    "worker-ab" to Wait.OnMutex("0x560d0cb010", 7000086, 3, count),
+                    "0123456789abcdefghij" to Wait.OnMutex("0x560d0cb008", 7000086, 2, count),
                 ),
                 demo.threads.map { it.name to it.wait },
             )
@@ -106,7 +108,7 @@ class TestdataTest {
             assertEquals(listOf("rx-0"), snapshot.process(7467031).threads.map { it.name })
             assertEquals(listOf("main"), snapshot.process(7483416).threads.map { it.name })
             val (mutex, receive, reply) = audio.threads.map { it.wait }
-            assertEquals(Wait.OnMutex("0x330b4be008", 7450646, 3, 0), mutex)
+            assertEquals(Wait.OnMutex("0x330b4be008", 7450646, 3, if (verbose) 0 else null), mutex)
             assertEquals(Wait.OnChannel(1), receive)
             assertEquals(7467031, (reply as? Wait.OnProcess)?.pid)
             assertEquals(7450646, snapshot.process(7467031).replyTarget())
