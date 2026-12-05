@@ -343,6 +343,10 @@ class CheckCliTest {
         assertEquals(2, missing.status)
         assertTrue(missing.err.startsWith("ipcdoctor: cannot start x: "), missing.err)
         assertEquals(Verdict.ERROR, report(missing.out).verdict)
+        // Nothing after the last '/': the message names the whole path.
+        val directory = ipcdoctor("check", "--ssh-command", "$TESTDATA/")
+        assertEquals(2, directory.status)
+        assertTrue(directory.err.startsWith("ipcdoctor: cannot start $TESTDATA/: "), directory.err)
         assertEquals(emptyList(), pauses)
     }
 

@@ -26,6 +26,14 @@ class ProcessTransportTest {
     }
 
     @Test
+    fun programName() {
+        assertEquals("ssh", ProcessTransport(listOf("ssh")).program)
+        assertEquals("x", ProcessTransport(listOf("/nonexistent/x")).program)
+        assertEquals("/nonexistent/x/", ProcessTransport(listOf("/nonexistent/x/")).program)
+        assertEquals("/", ProcessTransport(listOf("/")).program)
+    }
+
+    @Test
     fun programThatCannotStart() {
         val plain = Files.writeString(dir.resolve("plain"), "#!/bin/sh\necho no\n")
         for (program in listOf("/nonexistent/x", "$plain", "$dir")) {

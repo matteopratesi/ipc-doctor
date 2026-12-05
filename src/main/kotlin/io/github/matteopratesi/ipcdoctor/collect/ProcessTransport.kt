@@ -23,7 +23,10 @@ import kotlin.concurrent.withLock
  * reader thread stays.
  */
 class ProcessTransport(private val argv: List<String>) : Transport {
-    override val program: String = argv.firstOrNull().orEmpty().substringAfterLast('/')
+    // The name after the last '/', or the whole path if nothing comes after it.
+    override val program: String = argv.firstOrNull().orEmpty().let { path ->
+        path.substringAfterLast('/').ifEmpty { path }
+    }
 
     private val lock = ReentrantLock()
     private var current: Process? = null
