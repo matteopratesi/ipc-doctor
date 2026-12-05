@@ -50,16 +50,22 @@ object BlockedParser {
         val verbose = VERBOSE.matchEntire(value)
         val named = NAMED.matchEntire(value)
         val namedThen = NAMED_THEN.matchEntire(value)
-        // Cut inside its last parenthesis: the pid is lost, and an earlier parenthesis does not hold it.
-        val open = cut && value.lastIndexOf('(') > value.lastIndexOf(')')
         return when {
             pid != null -> Blocked(Wait.OnProcess(kind, pid))
-            open -> mayBeCut(kind.name)
+            cut && pidMayBeCut(value, named, namedThen) -> mayBeCut(kind.name)
             verbose != null -> verbose(kind, verbose, cut)
             named != null -> named(kind, named, null)
             namedThen != null -> named(kind, namedThen, "${kind.name} value has more text after the pid")
             else -> unknown(kind.name)
         }
+    }
+
+    // In a value that may be cut, a parenthesis left open lost the pid, and "name(pid)" may be the
+    // start of a longer name: only a space and more text after the ")" show that the pid is complete.
+    private fun pidMayBeCut(value: String, named: MatchResult?, namedThen: MatchResult?): Boolean {
+        val rest = namedThen?.text("rest").orEmpty()
+        val goesOn = rest.startsWith(' ') && rest.isNotBlank()
+        return value.lastIndexOf('(') > value.lastIndexOf(')') || named != null || (namedThen != null && !goesOn)
     }
 
     private fun verbose(kind: Wait.OnProcess.Kind, match: MatchResult, cut: Boolean): Blocked {
@@ -130,6 +136,8 @@ private object MutexValue {
         val pidOnly = PID_ONLY.matchEntire(text)
         return when {
             full != null -> full(full, cut)
+            // "name(pid)" may be the start of a longer name, unless a "-" follows it.
+            pidOnly != null && cut && !text.endsWith('-') -> Owner(warning = "MUTEX owner pid may be cut")
             pidOnly != null -> withoutTid(pidOnly.int("npid") ?: pidOnly.int("pid"))
             DIGITS.matches(text) && cut -> Owner(warning = "MUTEX owner pid may be cut")
             DIGITS.matches(text) -> withoutTid(text.toIntOrNull())
