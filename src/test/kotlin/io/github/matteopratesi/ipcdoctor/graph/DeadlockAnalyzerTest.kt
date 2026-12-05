@@ -215,7 +215,8 @@ class DeadlockAnalyzerTest {
     @Test
     fun statesThatAreNotFollowed() {
         val states = listOf("RECEIVE", "MQ_SEND", "???", "STOPPED", "DEAD", "CONDVAR", "SEM", "NEW_STATE", "send")
-        val graph = WaitGraph.of(snapshot(process(10, "a", *states.mapIndexed { i, s -> other(i + 1, s) }.toTypedArray())))
+        val threads = states.mapIndexed { i, s -> other(i + 1, s) }.toTypedArray()
+        val graph = WaitGraph.of(snapshot(process(10, "a", *threads)))
         assertEquals(List(states.size) { Outcome.Free }, graph.outcomes)
     }
 
@@ -228,6 +229,372 @@ class DeadlockAnalyzerTest {
         assertEquals(2 * waiters + 1, graph.nodes.size)
         assertTrue(graph.edgeCount <= 2 * graph.nodes.size, "${graph.edgeCount} edges")
     }
+
+    @Test
+    fun nothingBlocked() {
+        val idle = snapshot(process(10, "a", other(1, "RUNNING"), receive(2, 1), other(3, "NANOSLEEP")))
+        for (snapshot in listOf(snapshot(), idle)) {
+            val analysis = DeadlockAnalyzer.analyze(snapshot)
+            assertEquals(emptyList(), analysis.waits)
+            assertEquals(emptyList(), analysis.cycles)
+            assertEquals(emptyList(), analysis.warnings)
+        }
+    }
+
+    @Test
+    fun poolWithALiveWorker() {
+        val client = process(10, "client", send(1, 20, chid = 1))
+        val receiving = analyze(client, process(20, "server", reply(1, 10), receive(2, 1)))
+        assertEquals(emptyList(), receiving.cycles)
+        assertEquals(mapOf("10/1" to "receiver-ready", "20/1" to "resolver-live"), receiving.open())
+        val ready = analyze(client, process(20, "server", reply(1, 10), other(2, "READY")))
+        assertEquals(emptyList(), ready.cycles)
+        assertEquals(mapOf("10/1" to "server-runnable", "20/1" to "resolver-live"), ready.open())
+    }
+
+    @Test
+    fun channelWithoutReceivers() {
+        val elsewhere = process(20, "server", reply(1, 10), receive(2, 2))
+        val withChid = analyze(process(10, "client", send(1, 20, chid = 1)), elsewhere)
+        assertEquals(listOf(listOf("10/1", "20/1")), withChid.cycleIds())
+        val client = process(10, "client", send(1, 20))
+        val queues = elsewhere.copy(channels = listOf(channel(1, sendQ = 1), channel(2)))
+        val fromQueues = analyze(client, queues)
+        assertEquals(listOf(listOf("10/1", "20/1")), fromQueues.cycleIds())
+        assertEquals(Target(20, "server", chid = 1, sendQ = 1, receiveQ = 0, replyQ = 0), fromQueues.wait(10, 1).on)
+        assertEquals(emptyList(), analyze(client, elsewhere).cycles)
+        val anywhere = process(20, "server", reply(1, 10), receive(2, null))
+            .copy(channels = listOf(channel(1, sendQ = 1), channel(2)))
+        assertEquals(emptyList(), analyze(client, anywhere).cycles)
+    }
+
+    @Test
+    fun channelNarrowedByTheConnections() {
+        val server = process(20, "server", reply(1, 10), receive(2, 2))
+            .copy(channels = listOf(channel(1, sendQ = 1), channel(2, sendQ = 1)))
+        val client = process(10, "client", send(1, 20))
+        assertEquals(mapOf("10/1" to "receiver-ready", "20/1" to "resolver-live"), analyze(client, server).open())
+        assertEquals(null, analyze(client, server).wait(10, 1).on?.chid)
+        val connected = analyze(client.copy(connections = listOf(connection(3, 20, 1))), server)
+        assertEquals(listOf(listOf("10/1", "20/1")), connected.cycleIds())
+        assertEquals(1, connected.wait(10, 1).on?.chid)
+    }
+
+    @Test
+    fun cycleOfASendToItsOwnChannel() {
+        val alone = analyze(process(10, "a", send(1, 10, chid = 1)))
+        assertEquals(listOf(listOf("10/1")), alone.cycleIds())
+        assertEquals(
+            listOf(
+                "a thread 1 sends to its own process, which has no other thread.",
+                "This thread stays blocked until its process is stopped.",
+            ),
+            alone.cycles.single().explanation,
+        )
+        val withSleeper = analyze(process(10, "a", send(1, 10, chid = 1), other(2, "NANOSLEEP")))
+        assertEquals(emptyList(), withSleeper.cycles)
+        assertEquals(mapOf("10/1" to "no-blocked-server-thread"), withSleeper.open())
+    }
+
+    @Test
+    fun victimOfItsOwnProcess() {
+        val working = analyze(process(10, "a", reply(1, 10), other(2, "NANOSLEEP")))
+        assertEquals(emptyList(), working.cycles)
+        assertEquals(mapOf("10/1" to "no-blocked-server-thread"), working.open())
+        val behind = analyze(process(10, "a", reply(1, 10), mutex(2, 10, 3), mutex(3, 10, 2)))
+        assertEquals(listOf(listOf("10/2", "10/3")), behind.cycleIds())
+        assertEquals(listOf(listOf("10/1")), behind.victimIds())
+    }
+
+    @Test
+    fun mutexTakenAgainByItsOwner() {
+        val analysis = analyze(process(10, "a", mutex(1, 10, 1, addr = "0x2000")))
+        assertEquals(listOf(listOf("10/1")), analysis.cycleIds())
+        assertEquals(
+            listOf(
+                "a thread 1 waits for mutex 0x2000, which it holds itself.",
+                "This thread stays blocked until its process is stopped.",
+            ),
+            analysis.cycles.single().explanation,
+        )
+    }
+
+    @Test
+    fun mutexesTakenInOppositeOrders() {
+        val analysis = analyze(
+            process(10, "a", mutex(1, 20, 1, addr = "0x10")),
+            process(20, "b", mutex(1, 10, 1, addr = "0x20")),
+        )
+        assertEquals(listOf(listOf("10/1", "20/1")), analysis.cycleIds())
+        assertEquals(
+            listOf(
+                "a thread 1 waits for mutex 0x10, held by thread 1 of b (MUTEX).",
+                "b thread 1 waits for mutex 0x20, held by thread 1 of a (MUTEX).",
+                "These threads stay blocked until one of the processes is stopped.",
+            ),
+            analysis.cycles.single().explanation,
+        )
+        assertEquals(Target(20, "b", 1, "t1", "0x10"), analysis.wait(10, 1).on)
+    }
+
+    @Test
+    fun mutexThatOthersCanRelease() {
+        val analysis = analyze(
+            process(10, "a", mutex(1, null, null), mutex(2, 10, 9), mutex(3, 10, 4), other(4, "NANOSLEEP")),
+        )
+        assertEquals(emptyList(), analysis.cycles)
+        assertEquals(
+            mapOf("10/1" to "owner-unknown", "10/2" to "owner-missing", "10/3" to "resolver-live"),
+            analysis.open(),
+        )
+    }
+
+    @Test
+    fun joinedThreads() {
+        val analysis = analyze(
+            process(
+                10,
+                "a",
+                join(1, 2),
+                mutex(2, 10, 3),
+                mutex(3, 10, 2),
+                join(4, 5),
+                other(5, "NANOSLEEP"),
+                join(6, 99),
+                join(7, 8),
+                join(8, 1),
+            ),
+        )
+        assertEquals(listOf(listOf("10/2", "10/3")), analysis.cycleIds())
+        assertEquals(listOf(listOf("10/1", "10/7", "10/8")), analysis.victimIds())
+        assertEquals(mapOf("10/4" to "resolver-live", "10/6" to "thread-missing"), analysis.open())
+        assertEquals(Target(10, "a", 2, "t2"), analysis.wait(10, 1).on)
+        assertEquals(
+            listOf(
+                "a thread 2 waits for mutex 0x1000, held by thread 3 (MUTEX).",
+                "a thread 3 waits for mutex 0x1000, held by thread 2 (MUTEX).",
+                "These threads stay blocked until the process is stopped.",
+            ),
+            analysis.cycles.single().explanation,
+        )
+    }
+
+    @Test
+    fun serverNotInTheThreadList() {
+        val analysis = analyze(
+            process(10, "a", send(1, 99), reply(2, 30), reply(3, 40)),
+            ProcessInfo(30, "c", seenIn = listOf("channels"), channels = listOf(channel(1, replyQ = 1))),
+            ProcessInfo(40, "d", seenIn = listOf("fds")),
+        )
+        assertEquals(
+            mapOf("10/1" to "process-missing", "10/2" to "process-missing", "10/3" to "process-missing"),
+            analysis.open(),
+        )
+        assertEquals(Target(99), analysis.wait(10, 1).on)
+    }
+
+    @Test
+    fun partialServer() {
+        val config = process(20, "config-srv", send(1, 10, chid = 1))
+        val processes = arrayOf(
+            process(10, "audio-srv", reply(1, 20, chid = 1)),
+            config,
+            process(30, "demo-client", reply(1, 10, chid = 1)),
+        )
+        assertEquals(listOf(listOf("10/1", "20/1")), analyze(*processes).cycleIds())
+        processes[1] = config.copy(partial = true)
+        val partial = analyze(*processes)
+        assertEquals(emptyList(), partial.cycles)
+        assertEquals(
+            mapOf("10/1" to "process-partial", "20/1" to "resolver-live", "30/1" to "resolver-live"),
+            partial.open(),
+        )
+    }
+
+    @Test
+    fun waitThatCannotBeReadReleasesItsWaiters() {
+        val analysis = analyze(process(10, "a", other(1, "MUTEX"), join(2, 1)), process(20, "b", reply(1, 10)))
+        assertEquals(emptyList(), analysis.cycles)
+        assertEquals(
+            mapOf("10/1" to "target-unknown", "10/2" to "resolver-live", "20/1" to "resolver-live"),
+            analysis.open(),
+        )
+        assertEquals(null, analysis.wait(10, 1).on)
+    }
+
+    @Test
+    fun replyToAServerAtWork() {
+        val running = analyze(process(10, "a", reply(1, 20)), process(20, "b", other(1, "RUNNING"), reply(2, 10)))
+        assertEquals(mapOf("10/1" to "server-runnable", "20/2" to "resolver-live"), running.open())
+        val idle = analyze(process(10, "a", reply(1, 20)), process(20, "b", receive(1, 1)))
+        assertEquals(mapOf("10/1" to "no-blocked-server-thread"), idle.open())
+        assertEquals(emptyList(), idle.warnings)
+    }
+
+    @Test
+    fun limitMutualDeferredRepliesAreReportedAsADeadlock() {
+        val analysis = analyze(
+            process(10, "p", reply(1, 20), receive(2, 1)),
+            process(20, "q", reply(1, 10), receive(2, 1)),
+        )
+        assertEquals(listOf(listOf("10/1", "20/1")), analysis.cycleIds())
+    }
+
+    @Test
+    fun limitAWorkerAtWorkIsNotSeen() {
+        val analysis = analyze(process(10, "p", other(1, "NANOSLEEP"), reply(2, 20)), process(20, "q", reply(1, 10)))
+        assertEquals(listOf(listOf("10/2", "20/1")), analysis.cycleIds())
+        assertEquals(
+            listOf(
+                "p thread 2 waits for a reply from q. " +
+                    "Every thread of q that could send it is blocked: thread 1 (REPLY).",
+                "q thread 1 waits for a reply from p. " +
+                    "Every thread of p that could send it is blocked: thread 2 (REPLY).",
+                "These threads stay blocked until one of the processes is stopped.",
+            ),
+            analysis.cycles.single().explanation,
+        )
+    }
+
+    @Test
+    fun sendThatNoThreadReceives() {
+        val analysis = analyze(
+            process(10, "client", send(1, 20, chid = 1), send(2, 20)),
+            process(20, "server", other(1, "NANOSLEEP")),
+        )
+        assertEquals(emptyList(), analysis.cycles)
+        assertEquals(mapOf("10/1" to "no-blocked-server-thread", "10/2" to "no-blocked-server-thread"), analysis.open())
+        assertEquals(
+            listOf(
+                "client 10 thread 1: SEND on server 20, channel 1: no thread receives on it",
+                "client 10 thread 2: SEND on server 20: no thread receives on it",
+            ),
+            analysis.warnings,
+        )
+        val many = analyze(
+            process(10, "client", *Array(25) { send(it + 1, 20) }),
+            process(20, "server", other(1, "NANOSLEEP")),
+        )
+        assertEquals(21, many.warnings.size)
+        assertEquals("5 more SEND waits that no thread receives", many.warnings.last())
+    }
+
+    @Test
+    fun twoCycles() {
+        val analysis = analyze(
+            process(10, "a", mutex(1, 10, 2), mutex(2, 10, 1)),
+            process(20, "b", mutex(1, 20, 2), mutex(2, 20, 1)),
+            // Nearer to the cycle of b: two waits from the cycle of a, one from the cycle of b.
+            process(30, "near-b", reply(1, 40)),
+            process(40, "server", mutex(1, 70, 1), mutex(2, 20, 1)),
+            process(70, "middle", mutex(1, 10, 1)),
+            // As near to both: the first cycle.
+            process(50, "tie", reply(1, 60)),
+            process(60, "both", mutex(1, 10, 1), mutex(2, 20, 1)),
+        )
+        assertEquals(listOf(listOf("10/1", "10/2"), listOf("20/1", "20/2")), analysis.cycleIds())
+        assertEquals(
+            listOf(listOf("40/1", "50/1", "60/1", "70/1"), listOf("30/1", "40/2", "60/2")),
+            analysis.victimIds(),
+        )
+    }
+
+    @Test
+    fun victimsInAChain() {
+        val analysis = analyze(process(10, "a", mutex(1, 10, 2), mutex(2, 10, 1), join(3, 4), join(4, 1)))
+        assertEquals(listOf(listOf("10/1", "10/2")), analysis.cycleIds())
+        assertEquals(listOf(listOf("10/3", "10/4")), analysis.victimIds())
+        assertEquals(emptyMap(), analysis.open())
+    }
+
+    @Test
+    fun noWaitsFromStatesThatAreNotFollowed() {
+        val states = listOf("MQ_SEND", "???", "STOPPED", "DEAD", "NEW_STATE")
+        val analysis = analyze(process(10, "a", *states.mapIndexed { i, state -> other(i + 1, state) }.toTypedArray()))
+        assertEquals(emptyList(), analysis.waits)
+    }
+
+    @Test
+    fun collectorIsLeftOut() {
+        val analysis = analyze(
+            process(1, "procnto-smp-instr", receive(1, 1)),
+            process(100, "pidin", reply(1, 1)),
+            process(200, "pidin", mutex(1, 200, 2), mutex(2, 200, 1)),
+            process(300, "pidin", reply(1, 10)),
+            process(400, "pidin2", reply(1, 1)),
+            process(10, "a", other(1, "NANOSLEEP")),
+        )
+        assertEquals(listOf("200/1", "200/2", "300/1", "400/1"), analysis.waits.map { "${it.pid}/${it.tid}" })
+        assertEquals(listOf(listOf("200/1", "200/2")), analysis.cycleIds())
+    }
+
+    @Test
+    fun sameResultWhateverTheOrder() {
+        val processes = listOf(
+            process(30, "c", reply(2, 10), reply(1, 20)),
+            process(10, "a", mutex(2, 10, 1), mutex(1, 10, 2), join(3, 1)),
+            process(20, "b", send(1, 30), other(2, "NANOSLEEP")),
+        )
+        val analysis = analyze(*processes.toTypedArray())
+        assertEquals(analysis, analyze(*processes.toTypedArray()))
+        val reversed = analyze(*processes.reversed().map { it.copy(threads = it.threads.reversed()) }.toTypedArray())
+        assertEquals(analysis.waits, reversed.waits)
+        assertEquals(analysis.cycles, reversed.cycles)
+        assertEquals(analysis.warnings, reversed.warnings)
+    }
+
+    @Test
+    fun analysisGrowsLinearly() {
+        val waiters = 50_000
+        val analysis = analyze(
+            process(10, "clients", *Array(waiters) { reply(it + 1, 20) }),
+            process(20, "server", *Array(waiters) { mutex(it + 1, 30, 1) }),
+            process(30, "owner", reply(1, 20)),
+        )
+        val cycle = analysis.cycles.single()
+        assertEquals(waiters + 1, cycle.threads.size)
+        assertEquals(waiters, cycle.victims.size)
+        assertEquals(
+            "owner thread 1 waits for a reply from server. Every thread of server that could send it is blocked: " +
+                "thread 1 (MUTEX), thread 2 (MUTEX), thread 3 (MUTEX), thread 4 (MUTEX), thread 5 (MUTEX) " +
+                "and ${waiters - 5} more.",
+            cycle.explanation.last { it.startsWith("owner") },
+        )
+    }
+
+    @Test
+    fun longChainOfJoins() {
+        // Thread k joins thread k + 1; the last two wait for each other's mutex.
+        val count = 100_000
+        val threads = Array(count) {
+            when (it + 1) {
+                count - 1 -> mutex(count - 1, 10, count)
+                count -> mutex(count, 10, count - 1)
+                else -> join(it + 1, it + 2)
+            }
+        }
+        val analysis = analyze(process(10, "a", *threads))
+        assertEquals(listOf(listOf("10/${count - 1}", "10/$count")), analysis.cycleIds())
+        assertTrue(analysis.cycles.single().victims.size >= count - 2)
+    }
+
+    @Test
+    fun largestPidAndTid() {
+        val max = Int.MAX_VALUE
+        val analysis = analyze(process(max, "a", mutex(max - 1, max, max), mutex(max, max, max - 1)))
+        assertEquals(listOf(listOf("$max/${max - 1}", "$max/$max")), analysis.cycleIds())
+    }
+
+    private fun analyze(vararg processes: ProcessInfo): Analysis = DeadlockAnalyzer.analyze(snapshot(*processes))
+
+    private fun Analysis.open(): Map<String, String?> =
+        waits.filter { it.open != null }.associate { "${it.pid}/${it.tid}" to it.open }
+
+    private fun Analysis.cycleIds() = cycles.map { cycle -> cycle.threads.map { "${it.pid}/${it.tid}" } }
+
+    private fun Analysis.victimIds() = cycles.map { cycle -> cycle.victims.map { "${it.pid}/${it.tid}" } }
+
+    private fun Analysis.wait(pid: Int, tid: Int) = waits.single { it.pid == pid && it.tid == tid }
 
     private fun WaitGraph.outcome(pid: Int, tid: Int): Outcome =
         outcomes[node(pid, tid) ?: error("no thread $pid/$tid")]
