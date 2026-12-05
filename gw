@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 # Runs the Gradle wrapper with its user home in .gradle-home/ inside the
-# repository: downloads and caches stay out of ~/.gradle.
+# repository: downloads and caches stay out of ~/.gradle. Gradle runs on
+# the repository whatever the current directory.
 # Usage: ./gw <gradle arguments>
 set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 export GRADLE_USER_HOME=$root/.gradle-home
-exec "$root/gradlew" "$@"
+exec "$root/gradlew" -p "$root" "$@"
