@@ -5,9 +5,12 @@ import io.github.matteopratesi.ipcdoctor.model.Snapshot
 import io.github.matteopratesi.ipcdoctor.model.SourceStatus
 import io.github.matteopratesi.ipcdoctor.pidin.CaptureDir
 import io.github.matteopratesi.ipcdoctor.pidin.PidinText
+import io.github.matteopratesi.ipcdoctor.pidin.RawCapture
 import io.github.matteopratesi.ipcdoctor.pidin.RawSource
 import io.github.matteopratesi.ipcdoctor.pidin.SnapshotBuilder
 import java.nio.file.Path
+import java.time.Instant
+import java.time.temporal.ChronoUnit
 
 /** One sample of the target: a snapshot, or why there is none. [notes] are warnings about how it was taken. */
 sealed interface Sample {
@@ -21,6 +24,75 @@ sealed interface Sample {
 /** Gives the samples of a check, [sample] with seq from 1. Neither prints nor exits. */
 fun interface SampleSource {
     fun sample(seq: Long): Sample
+}
+
+/**
+ * Takes each sample with one run of [RemoteScript] through [transport], with a new nonce. A
+ * sample fails if the run fails or the thread list cannot be read; `pidin channels` and
+ * `pidin fds` that fail only leave warnings. Messages never show the remote command or the nonce.
+ *
+ * @property timeoutSeconds allowed for one sample, as given with --timeout.
+ */
+class Collector(
+    private val transport: Transport,
+    private val timeoutSeconds: Int,
+    private val fds: Boolean,
+    private val nonce: () -> String = RemoteScript::nonce,
+    private val clock: () -> Instant = Instant::now,
+) : SampleSource {
+    private val program = PidinText.printable(transport.program)
+
+    override fun sample(seq: Long): Sample {
+        val nonce = nonce()
+        val limits = Limits(timeoutSeconds, MAX_OUTPUT_BYTES, MAX_STDERR_BYTES)
+        return when (val result = transport.run(RemoteScript.build(nonce, timeoutSeconds, fds), limits)) {
+            is TransportResult.NotStarted -> failed("cannot start $program: ${clean(result.reason)}")
+            is TransportResult.TimedOut -> failed("$program timed out (--timeout $timeoutSeconds)")
+            is TransportResult.TooLarge -> failed("output of $program larger than $MAX_OUTPUT_BYTES bytes")
+            is TransportResult.Exited -> if (result.status == 0) {
+                output(SampleOutput.parse(result.stdout, nonce, fds), seq, stderrNotes(result.stderr))
+            } else {
+                val first = result.stderr.lineSequence().firstOrNull { it.isNotBlank() }?.let { ": " + clean(it) }
+                failed("$program exited with status ${result.status}${first.orEmpty()}")
+            }
+        }
+    }
+
+    private fun output(output: SampleOutput, seq: Long, notes: List<String>): Sample = when (output) {
+        SampleOutput.NoOutput -> failed("no pidin output from $program")
+        SampleOutput.ProtocolError -> failed("unexpected marker in the output of $program")
+        is SampleOutput.Sections -> {
+            val raw = RawCapture(output.threads, true, output.channels, output.fds)
+            val takenAt = clock().truncatedTo(ChronoUnit.SECONDS).toString()
+            val snapshot = SnapshotBuilder.build(raw, seq, takenAt)
+            when (snapshot.sources.threads) {
+                SourceStatus.OK, SourceStatus.PARTIAL -> Sample.Taken(snapshot, sectionNotes(output) + notes)
+                SourceStatus.TIMEOUT -> failed("the thread list timed out on the target")
+                else -> failed((output.threads as? RawSource.Failed)?.reason ?: "cannot read the thread list")
+            }
+        }
+    }
+
+    private fun sectionNotes(output: SampleOutput.Sections): List<String> = listOfNotNull(
+        output.outside.takeIf { it > 0 }?.let { "$it lines outside the pidin output ignored" },
+        "pidin channels timed out on the target".takeIf { output.channels == RawSource.Timeout },
+        "pidin fds timed out on the target".takeIf { output.fds == RawSource.Timeout },
+    )
+
+    // The first lines of standard error, as warnings: ssh prints there what went wrong on the way.
+    private fun stderrNotes(stderr: String): List<String> =
+        stderr.lineSequence().filter { it.isNotBlank() }.take(MAX_STDERR_NOTES).map { "target: " + clean(it) }.toList()
+
+    private fun failed(reason: String): Sample = Sample.Failed(reason, emptyList())
+
+    private fun clean(text: String): String = PidinText.printable(text.trimEnd()).take(MAX_MESSAGE)
+
+    companion object {
+        const val MAX_OUTPUT_BYTES = CaptureDir.MAX_BYTES
+        const val MAX_STDERR_BYTES = 8192
+        private const val MAX_STDERR_NOTES = 5
+        private const val MAX_MESSAGE = 200
+    }
 }
 
 /** Saved captures, one directory for each sample: sample n reads [dirs] at n - 1. */
