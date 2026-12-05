@@ -49,10 +49,12 @@ object SnapshotBuilder {
             val byThreads = threads.processes.associateBy { it.pid }
             val byChannels = channels.associateBy { it.pid }
             val byFds = fds.associateBy { it.pid }
-            // A pid of the thread list whose lines were all left out is still there, partial.
+            // A pid of the thread list whose lines were all left out is still there, partial. A line
+            // left out before its pid was read may be of any process of the thread list.
             val pids = byThreads.keys + threads.partialPids + byChannels.keys + byFds.keys
             processes = pids.sorted().map { pid ->
-                process(pid, byThreads[pid], byChannels[pid], byFds[pid], pid in threads.partialPids)
+                val partial = pid in threads.partialPids || (threads.pidLost && pid in byThreads)
+                process(pid, byThreads[pid], byChannels[pid], byFds[pid], partial)
             }
         }
 

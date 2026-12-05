@@ -106,7 +106,7 @@ With `-v` the Blocked column also names the server and the connection, and MUTEX
 | `threadsVerbose` | The threads come from `threads-v.txt` |
 | `sources` | `ok`, `partial`, `missing` or `error` for `threads`, `channels` and `fds`. `timeout` is reserved for the collection over SSH |
 | `warnings` | What could not be read |
-| `processes[]` | `pid`, `name`, `path`; `seenIn`: the files that list the process; `partial`: a line of the thread list with its pid was left out, a repeated thread included. A pid seen only in lines left out is a process with `partial` and no threads |
+| `processes[]` | `pid`, `name`, `path`; `seenIn`: the files that list the process; `partial`: a line of the thread list with its pid was left out, a repeated thread included. A line left out before its pid was read makes every process of the thread list `partial`. A pid seen only in lines left out is a process with `partial` and no threads |
 | `processes[].threads[]` | `tid`, `name`, `state`; `blockedRaw`: the Blocked column as printed; `wait`: what the thread waits for |
 | `processes[].channels[]` | `chid`, `flags`, `pulseQ`, `sendQ`, `receiveQ`, `replyQ`, `type`. `pidin` prints `chid` and `flags` in hex |
 | `processes[].connections[]` | One per line of `pidin fds`: `fd` (`id`, `side`), `serverPid`, `kind`, `raw`. `CHANNEL` adds `serverName` and `chid`; `MOUNT` adds `offset` and `target`; `FILE` adds `mode`, `offset` and `target`; `OTHER` adds the same when the text has that form |

@@ -55,8 +55,8 @@ enum class SourceStatus {
  * @property path as `pidin channels` and `pidin fds` print it, without the leading `/`
  *   for programs outside the boot image: `tmp/ipcd/audio-srv`.
  * @property seenIn the sources that list the process: `threads`, `channels`, `fds`, in this order.
- * @property partial at least one line of the thread list with this pid could not be read.
- *   [threads] is empty if none could.
+ * @property partial at least one line of the thread list with this pid could not be read, or a
+ *   line was left out before its pid was read. [threads] is empty if no line with this pid was read.
  */
 @Serializable
 data class ProcessInfo(

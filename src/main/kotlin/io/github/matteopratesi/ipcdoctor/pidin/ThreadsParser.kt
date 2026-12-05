@@ -12,8 +12,9 @@ data class ThreadsProcess(val pid: Int, val name: String, val threads: List<Thre
  *
  * @property processes the processes with at least one thread read.
  * @property partialPids the pids of the lines left out after their pid was read.
+ * @property pidLost a line was left out before its pid was read: it may be of any process.
  */
-data class ThreadList(val processes: List<ThreadsProcess>, val partialPids: Set<Int>)
+data class ThreadList(val processes: List<ThreadsProcess>, val partialPids: Set<Int>, val pidLost: Boolean = false)
 
 /**
  * Reads `pidin -F "%a %b %N %h %J %B"`, with or without `-v`. The columns come from the header.
@@ -70,6 +71,7 @@ object ThreadsParser {
     private class Reader(private val columns: Columns, private val warnings: Warnings, private val verbose: Boolean) {
         private val processes = LinkedHashMap<Int, ProcessRows>()
         private val partialPids = LinkedHashSet<Int>()
+        private var pidLost = false
         var rows = 0
             private set
 
@@ -92,6 +94,7 @@ object ThreadsParser {
         fun result() = ThreadList(
             processes.map { (pid, process) -> ThreadsProcess(pid, process.name, process.threads.values.toList()) },
             partialPids,
+            pidLost,
         )
 
         private fun fields(line: Line, pid: Int, tid: Int, shift: Int) {
@@ -135,7 +138,7 @@ object ThreadsParser {
 
         private fun drop(line: Line, pid: Int?, message: String) {
             warnings.drop(line, message)
-            if (pid != null) partialPids += pid
+            if (pid != null) partialPids += pid else pidLost = true
         }
 
         // No tab, and a space before each column that the line reaches.

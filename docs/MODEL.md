@@ -39,7 +39,7 @@ For a thread `t` in a blocking wait the first rule that applies gives either a r
 |---|---|---|
 | 1 | The Blocked value could not be read, or it does not match the state | open: `target-unknown` |
 | 2 | MUTEX, and the owner could not be read | open: `owner-unknown` |
-| 3 | A line of the thread list was left out with the pid of the process waited on: that of the owner for MUTEX, that of `t` for JOIN, the server `P` for SEND and REPLY | open: `process-partial` |
+| 3 | A line of the thread list was left out with the pid of the process waited on, or before its pid was read: the process of the owner for MUTEX, that of `t` for JOIN, the server `P` for SEND and REPLY | open: `process-partial` |
 | 4 | MUTEX, and the owner is not in the thread list | open: `owner-missing` |
 | 5 | MUTEX | `R` is the owner. If the owner is `t`, `t` is a cycle of its own |
 | 6 | JOIN, and the joined thread is not in the thread list | open: `thread-missing` |
@@ -51,7 +51,7 @@ For a thread `t` in a blocking wait the first rule that applies gives either a r
 | 12 | SEND to its own process, which has no other thread | `t` is a cycle of its own |
 | 13 | Otherwise | open: `no-blocked-server-thread` |
 
-- Rule 3: the line left out, a repeated thread included, could be a thread that is not blocked. No cycle goes through such a process.
+- Rule 3: the line left out, a repeated thread included, could be a thread that is not blocked. No cycle goes through such a process. A line left out before its pid was read could be of any process in the thread list: that sample has no cycle.
 - Rule 11: `pidin` does not say which thread of the server has the request. If one of them is not blocked, the wait can end.
 - Rule 13 with REPLY: a deferred reply, or a server at work, as config-srv in `slow-chain`.
 - Rule 13 with SEND: no thread receives, but no thread of the server is blocked. Not a deadlock for the model. The report adds a warning: `<client> <pid> thread <tid>: SEND on <server> <pid>, channel <chid>: no thread receives on it`, the channel only if known.

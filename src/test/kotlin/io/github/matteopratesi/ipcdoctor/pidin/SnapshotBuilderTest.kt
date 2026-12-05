@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.github.matteopratesi.ipcdoctor.pidin
 
+import io.github.matteopratesi.ipcdoctor.graph.DeadlockAnalyzer
 import io.github.matteopratesi.ipcdoctor.model.ConnId
 import io.github.matteopratesi.ipcdoctor.model.ProcessInfo
 import io.github.matteopratesi.ipcdoctor.model.SourceStatus.ERROR
@@ -117,6 +118,23 @@ class SnapshotBuilderTest {
         assertEquals(PARTIAL, snapshot.sources.threads)
         assertEquals(listOf(5, 6), snapshot.processes.map { it.pid })
         assertEquals(ProcessInfo(5, "", seenIn = listOf("threads"), partial = true), snapshot.processes.first())
+    }
+
+    @Test
+    fun lineLeftOutBeforeItsPidMakesEveryProcessOfTheThreadListPartial(@TempDir dir: Path) {
+        // 100 and 200 wait for a reply from each other, and thread 2 of 200 is READY: no deadlock.
+        val a = thread(100, "a", state = "REPLY", blocked = "200")
+        val b = thread(200, "b", state = "REPLY", blocked = "100")
+        val ready = thread(200, "b", tid = 2, state = "READY", blocked = "")
+        write(dir, CaptureDir.THREADS, listOf(THREADS_HEADER, a, b, ready.replaceFirst("200", "2?0")))
+        write(dir, CaptureDir.CHANNELS, listOf(CHANNELS_HEADER, channels(300, "bin/only-channels")))
+        val snapshot = SnapshotBuilder.build(CaptureDir.read(dir))
+        assertEquals(PARTIAL, snapshot.sources.threads)
+        assertEquals(listOf(100 to true, 200 to true, 300 to false), snapshot.processes.map { it.pid to it.partial })
+        assertEquals(emptyList(), DeadlockAnalyzer.analyze(snapshot).cycles)
+        // Without the line, the two waits are a cycle.
+        write(dir, CaptureDir.THREADS, listOf(THREADS_HEADER, a, b))
+        assertEquals(1, DeadlockAnalyzer.analyze(SnapshotBuilder.build(CaptureDir.read(dir))).cycles.size)
     }
 
     @Test
