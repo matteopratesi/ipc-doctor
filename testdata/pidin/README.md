@@ -10,7 +10,7 @@ Real `pidin` output from QNX OS 8.0, x86_64, QEMU image built with `mkqnximage`,
 | `fds.txt` | `timeout 5 pidin fds` |
 
 - `EXPECTED.md`: verdict, cycle and victims.
-- One sample per directory. Each file comes from a separate `pidin` run: the `pidin` pid differs between files.
+- One sample per directory. Each file comes from a separate `pidin` run: the `pidin` pid differs between files. In `baseline-idle` the `sshd-session` and `sh` pids differ too.
 - Reduced with `scripts/reduce_capture.py`: header and whole process blocks, bytes unchanged. Kept: `procnto-smp-instr`, `pidin`, the demo processes.
 - `baseline-idle`: idle system, no demos, system processes chosen with `--keep` for edge cases. No `threads-v.txt`.
 
@@ -20,7 +20,7 @@ Real `pidin` output from QNX OS 8.0, x86_64, QEMU image built with `mkqnximage`,
 - The pid column is 8 characters wide. Pids reached 8 digits after many demo runs: the line then starts with a digit.
 - Blocked starts at column 69 and is 28 characters wide.
 - Without `-v`, a longer MUTEX value loses its end: with an 8-digit pid it shows `(0x4b05a42010) 11272214-03 #`. `%40B` shows the `#0`. Not in these files.
-- With `-v`, MUTEX is not cut: its lines are 102 characters.
+- With `-v`, MUTEX is not cut: its lines are 102 characters with a 7-digit pid, 103 with an 8-digit pid.
 - Thread names are cut to 20 characters, keeping the end: `worker-ba-0123456789abcdefghij` shows as `0123456789abcdefghij`, `Entropy Collection Thread` as `py Collection Thread`. With `%40h` both show in full.
 - `-F` copies other characters: `"%a|%b|%N|%h|%J|%B"` puts `|` between the padded fields. `%40N` and `%40h` widen the columns.
 - A thread without a name shows its tid.
@@ -53,7 +53,8 @@ Real `pidin` output from QNX OS 8.0, x86_64, QEMU image built with `mkqnximage`,
 - `name_attach()` works as root. The names appear in `/dev/name/local/`.
 - `name_open()` sends no message to the server: neither server logged a system-range message. A probe that sent `_IO_CONNECT` explicitly was logged.
 - `pidin fds` during msg-deadlock and mixed-deadlock exits 0 under `timeout 5`, with full output. Not tested: a deadlocked server reached through ordinary fds.
-- `slay` with SIGTERM does not end a process whose only thread is REPLY-blocked on a channel with `_NTO_CHF_UNBLOCK`. The signal stays pending and the server channel gets a pulse (`PulseQ 1`).
+- `slay` with SIGTERM or SIGKILL does not end a thread REPLY-blocked on a channel with `_NTO_CHF_UNBLOCK`. Its process stays until the server replies or exits; the other threads end. The server channel gets a pulse: `PulseQ 1` while no server thread receives.
+  - slow-chain: slaying audio-srv ends rx-0. rx-1 stays in REPLY until config-srv replies, then audio-srv and demo-client exit.
   - msg-deadlock: demo-client and audio-srv survive until config-srv, the thread in SEND, is slain. Then all three exit.
   - mixed-deadlock: config-srv and demo-client survive. Slaying audio-srv, which has a thread in RECEIVE, ends all three.
 - `scripts/scenario.sh stop` slays config-srv, audio-srv, demo-client and mutex-demo in this order. It left no demo process in any scenario.
