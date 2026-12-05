@@ -31,10 +31,12 @@ internal object ReportFile {
      */
     fun write(file: Path, gate: ShutdownGate, content: (OutputStream) -> Unit): String? {
         val dir = file.toAbsolutePath().parent
-        // What is at the path comes first: "/" has no directory, and is one.
-        return refusal(file) ?: when {
-            dir == null || !Files.isDirectory(dir) -> "no such directory"
-            else -> replace(file, dir, gate, content)
+        // The directory comes first: under a file, reading what is at the path does not fail in the
+        // same way on every JDK. "/" has no directory, and is one.
+        return when {
+            dir == null -> refusal(file) ?: "no such directory"
+            !Files.isDirectory(dir) -> "no such directory"
+            else -> refusal(file) ?: replace(file, dir, gate, content)
         }
     }
 

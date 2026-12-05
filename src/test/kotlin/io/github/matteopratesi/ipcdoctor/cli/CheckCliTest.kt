@@ -208,6 +208,7 @@ class CheckCliTest {
             "/" to "is a directory",
             "$dir/missing/report.json" to "no such directory",
             "$target/report.json" to "no such directory",
+            "$target/sub/report.json" to "no such directory",
             "/dev/null" to "is a device",
         )
         for ((path, reason) in cases) {
