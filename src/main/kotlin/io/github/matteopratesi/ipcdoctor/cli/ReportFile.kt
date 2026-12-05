@@ -25,12 +25,24 @@ import java.util.HexFormat
 internal object ReportFile {
     private val random = SecureRandom()
 
-    /** Writes to [file] what [content] writes. Returns null, or why the file was not written. */
-    fun write(file: Path, content: (OutputStream) -> Unit): String? {
+    /**
+     * Writes to [file] what [content] writes. Returns null, or why the file was not written. Once
+     * [gate] is closed, the JVM shuts down: no file is created, and the result is null.
+     */
+    fun write(file: Path, gate: ShutdownGate, content: (OutputStream) -> Unit): String? {
         val dir = file.toAbsolutePath().parent
         return when {
             dir == null || !Files.isDirectory(dir) -> "no such directory"
-            else -> refusal(file) ?: replace(file, dir, content)
+            else -> refusal(file) ?: replace(file, dir, gate, content)
+        }
+    }
+
+    /** Deletes [file] if it is there. Never throws. */
+    fun delete(file: Path) {
+        try {
+            Files.deleteIfExists(file)
+        } catch (ignored: IOException) {
+            // Nothing more can be done: the name is random and starts with a dot.
         }
     }
 
@@ -66,26 +78,27 @@ internal object ReportFile {
         }
     }
 
-    private fun replace(file: Path, dir: Path, content: (OutputStream) -> Unit): String? {
+    private fun replace(file: Path, dir: Path, gate: ShutdownGate, content: (OutputStream) -> Unit): String? {
         val temporary = dir.resolve(".${file.fileName}.${HexFormat.of().toHexDigits(random.nextLong())}.tmp")
         return try {
-            FileChannel.open(temporary, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE).use { channel ->
-                Channels.newOutputStream(channel).buffered().use { out ->
-                    content(out)
-                    out.flush()
-                    channel.force(true)
-                }
+            val created = gate.temporary(temporary) {
+                FileChannel.open(temporary, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
             }
-            Files.move(temporary, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            if (created != null) {
+                created.use { channel ->
+                    Channels.newOutputStream(channel).buffered().use { out ->
+                        content(out)
+                        out.flush()
+                        channel.force(true)
+                    }
+                }
+                Files.move(temporary, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            }
             null
         } catch (e: IOException) {
             reason(e)
         } finally {
-            try {
-                Files.deleteIfExists(temporary)
-            } catch (ignored: IOException) {
-                // Nothing more can be done: the name is random and starts with a dot.
-            }
+            delete(temporary)
         }
     }
 

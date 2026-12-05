@@ -85,7 +85,7 @@ internal class CheckCommand(private val out: PrintStream, private val host: Host
             host.onShutdown(gate::close)
             runCheck(CaptureDirSource(from), from.size, 0) {}
         }
-        throw ProgramResult(gate.write { output(report) } ?: EXIT_ERROR)
+        throw ProgramResult(gate.write { output(report, gate) } ?: EXIT_ERROR)
     }
 
     // Once the JVM shuts down, nothing more is written, then the child in progress is stopped.
@@ -112,7 +112,7 @@ internal class CheckCommand(private val out: PrintStream, private val host: Host
     }
 
     // Standard output first, then the report file. The exit status, or EXIT_ERROR if a write failed.
-    private fun output(report: Report): Int {
+    private fun output(report: Report, gate: ShutdownGate): Int {
         for (warning in report.warnings) echo("$PROGRAM: warning: $warning", err = true)
         report.error?.let { echo("$PROGRAM: $it", err = true) }
         when {
@@ -121,7 +121,7 @@ internal class CheckCommand(private val out: PrintStream, private val host: Host
         }
         out.flush()
         val failure = reportFile?.let { file ->
-            ReportFile.write(file) { json(it, report) }?.also { echo("$PROGRAM: $file: $it", err = true) }
+            ReportFile.write(file, gate) { json(it, report) }?.also { echo("$PROGRAM: $file: $it", err = true) }
         }
         return when {
             failure != null || report.verdict == Verdict.ERROR -> EXIT_ERROR
@@ -159,24 +159,39 @@ private fun NullableOption<String, String>.path(): NullableOption<Path, Path> = 
 
 /**
  * Keeps the output from being written once the JVM shuts down, on Ctrl-C for example: [close],
- * called from the shutdown hook, waits a little for a write in progress, then none starts.
+ * called from the shutdown hook, waits a little for a write in progress, then none starts. A
+ * write that outlasts the wait does not end: the JVM halts first, before any finally. [close]
+ * then deletes its temporary file, and no other one is created.
  */
 internal class ShutdownGate {
     private val lock = ReentrantLock()
 
-    @Volatile
+    // Guards closed and temporary.
+    private val state = Any()
     private var closed = false
+    private var temporary: Path? = null
 
     /** Runs [block] unless the JVM is shutting down. Null if it did not run. */
-    fun <T> write(block: () -> T): T? = lock.withLock { if (closed) null else block() }
+    fun <T> write(block: () -> T): T? = lock.withLock { if (synchronized(state) { closed }) null else block() }
+
+    /** Creates the temporary file [path] with [create] unless the JVM is shutting down. Null if it did not run. */
+    fun <T : Any> temporary(path: Path, create: () -> T): T? = synchronized(state) {
+        if (closed) null else create().also { temporary = path }
+    }
 
     /** Never throws. */
     fun close() {
-        closed = true
-        try {
-            if (lock.tryLock(WAIT_SECONDS, TimeUnit.SECONDS)) lock.unlock()
+        synchronized(state) { closed = true }
+        val written = try {
+            lock.tryLock(WAIT_SECONDS, TimeUnit.SECONDS)
         } catch (ignored: InterruptedException) {
             Thread.currentThread().interrupt()
+            false
+        }
+        if (written) {
+            lock.unlock()
+        } else {
+            synchronized(state) { temporary }?.let(ReportFile::delete)
         }
     }
 

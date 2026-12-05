@@ -13,6 +13,7 @@ import java.io.OutputStream
 import java.io.PrintStream
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -247,6 +248,35 @@ class CheckCliTest {
         assertEquals(2, status)
         assertEquals("", out.toString(Charsets.UTF_8))
         assertEquals(emptyList(), names(dir))
+    }
+
+    @Test
+    fun shutdownThatOutlastsTheWaitForTheOutput(@TempDir dir: Path) {
+        val file = Files.writeString(dir.resolve("report.json"), "old\n")
+        val hooks = mutableListOf<() -> Unit>()
+        val shutdown = Host(onShutdown = { hooks += it })
+        // Standard output runs the hook in a thread of its own, as the JVM does on a signal, and
+        // waits for it: the hook waits for the output in vain.
+        val out = object : OutputStream() {
+            var signal = true
+
+            override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+
+            override fun write(b: ByteArray, off: Int, len: Int) {
+                if (signal) thread { hooks.forEach { it() } }.join()
+                signal = false
+            }
+        }
+        val err = ByteArrayOutputStream()
+        val args = arrayOf("check", "--from", "$TESTDATA/msg-deadlock", "--report", "$file")
+        PrintStream(out, true, Charsets.UTF_8).use { o ->
+            PrintStream(err, true, Charsets.UTF_8).use { e -> run(args, o, e, shutdown) }
+        }
+        assertEquals(1, hooks.size)
+        assertEquals("", err.toString(Charsets.UTF_8))
+        // No report file is started once the hook has run.
+        assertEquals("old\n", Files.readString(file))
+        assertEquals(listOf("report.json"), names(dir))
     }
 
     @Test
