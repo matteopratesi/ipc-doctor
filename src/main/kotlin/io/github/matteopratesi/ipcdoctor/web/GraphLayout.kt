@@ -12,7 +12,7 @@ import java.util.HexFormat
  */
 internal object GraphLayout {
     const val CELL_WIDTH = 130
-    const val CELL_HEIGHT = 60
+    const val CELL_HEIGHT = 90
     const val ROWS = 6
     const val MARGIN = 24
     const val GAP = 80

@@ -14,11 +14,31 @@
     headline: document.getElementById('headline'),
     notes: document.getElementById('notes'),
     graph: document.getElementById('graph'),
-    fit: document.getElementById('fit')
+    empty: document.getElementById('empty'),
+    all: document.getElementById('all'),
+    fit: document.getElementById('fit'),
+    cycles: document.getElementById('cycles'),
+    cycleList: document.getElementById('cycle-list'),
+    selection: document.getElementById('selection'),
+    selectionHint: document.getElementById('selection-hint'),
+    warningsTitle: document.getElementById('warnings-title'),
+    warningList: document.getElementById('warning-list'),
+    sendHierarchy: document.getElementById('send-hierarchy')
   };
 
-  // The text of the last state received, and the layout key of the positions drawn.
-  const shown = { text: null, key: null, connected: true };
+  // The last state and its text, the view and layout key of the positions drawn, the element
+  // whose rows the panel shows, and the text of the rows, cycles and warnings shown.
+  const shown = {
+    state: null,
+    text: null,
+    key: null,
+    connected: true,
+    selected: null,
+    rows: null,
+    cycles: null,
+    shape: null,
+    warnings: null
+  };
 
   let cy = null;
 
@@ -86,7 +106,12 @@
         'background-color': colour('deadlock-fill')
       }),
       rule('node.process.unconfirmed', { 'border-color': colour('pending'), 'border-width': 2 }),
-      rule('node.process.deadlock', { 'border-color': colour('deadlock'), 'border-width': 3 })
+      rule('node.process.deadlock', { 'border-color': colour('deadlock'), 'border-width': 3 }),
+      rule(':selected', {
+        'underlay-color': colour('selected'),
+        'underlay-opacity': 0.3,
+        'underlay-padding': 6
+      })
     ];
   }
 
@@ -176,10 +201,11 @@
   }
 
   // A position only for the nodes without children: a box follows its threads.
-  function place(nodes) {
+  function place(nodes, all) {
     const parents = new Set(nodes.map((node) => node.data.parent));
     nodes.filter((node) => !parents.has(node.data.id)).forEach((node) => {
-      cy.getElementById(node.data.id).position({ x: node.at.x, y: node.at.y });
+      const at = all ? node.atAll : node.at;
+      cy.getElementById(node.data.id).position({ x: at.x, y: at.y });
     });
   }
 
@@ -187,23 +213,140 @@
     cy.fit(undefined, FIT_PADDING);
   }
 
-  // The nodes move, and the view fits them, only when the layout key changes.
-  function render(state) {
-    showStrip(state);
-    const nodes = state.graph.nodes.filter(inView);
-    const edges = state.graph.edges.filter(inView);
-    const key = state.graph.layout.active;
+  // The nodes move, and the view fits them, only when the view or its layout key changes.
+  function drawGraph(graph) {
+    const all = page.all.checked;
+    const nodes = all ? graph.nodes : graph.nodes.filter(inView);
+    const edges = all ? graph.edges : graph.edges.filter(inView);
+    const key = all ? 'all ' + graph.layout.all : 'active ' + graph.layout.active;
     const moved = key !== shown.key;
     cy.batch(() => {
       sync(nodes, edges);
       if (moved) {
-        place(nodes);
+        place(nodes, all);
       }
     });
     shown.key = key;
     if (moved) {
       fit();
     }
+    // Before the first sample there is no graph at all.
+    page.empty.hidden = all || nodes.length > 0 || graph.nodes.length === 0;
+  }
+
+  function element(tag, className, text) {
+    const created = document.createElement(tag);
+    if (className) {
+      created.className = className;
+    }
+    if (text !== undefined) {
+      created.textContent = text;
+    }
+    return created;
+  }
+
+  function list(lines) {
+    const items = element('ul');
+    lines.forEach((line) => items.appendChild(element('li', '', line)));
+    return items;
+  }
+
+  // Selects the threads of a cycle and brings them into view.
+  function showMembers(members) {
+    const ids = new Set(members);
+    const threads = cy.nodes().filter((node) => ids.has(node.id()));
+    cy.elements().unselect();
+    threads.select();
+    showSelection(null);
+    if (threads.nonempty()) {
+      cy.fit(threads, FIT_PADDING);
+    }
+  }
+
+  function cycleTitle(cycle) {
+    if (cycle.members.length === 0) {
+      return element('p', 'cycle-note', cycle.title);
+    }
+    const title = element('button', 'cycle-title', cycle.title);
+    title.type = 'button';
+    title.addEventListener('click', () => showMembers(cycle.members));
+    return title;
+  }
+
+  function cycleView(cycle) {
+    const view = element('article', cycle.confirmed ? 'cycle confirmed' : 'cycle');
+    view.appendChild(cycleTitle(cycle));
+    if (cycle.threads.length > 0) {
+      view.appendChild(list(cycle.threads));
+    }
+    if (cycle.victims.length > 0) {
+      view.appendChild(element('h3', '', 'Blocked behind it'));
+      view.appendChild(list(cycle.victims));
+    }
+    if (cycle.why.length > 0) {
+      view.appendChild(element('h3', '', 'Why'));
+      cycle.why.forEach((line) => view.appendChild(element('p', '', line)));
+    }
+    if (cycle.messagePassing) {
+      view.appendChild(element('p', '')).appendChild(page.sendHierarchy.content.cloneNode(true));
+    }
+    return view;
+  }
+
+  // The count in a title changes at every sample: then only the titles change, and a click or
+  // the focus on a title is not lost. The rest is built again when the cycles change.
+  function showCycles(cycles) {
+    const text = JSON.stringify(cycles);
+    if (text === shown.cycles) {
+      return;
+    }
+    shown.cycles = text;
+    const shape = JSON.stringify(cycles.map((cycle) => Object.assign({}, cycle, { title: '' })));
+    if (shape === shown.shape) {
+      page.cycleList.querySelectorAll('.cycle-title, .cycle-note').forEach((title, i) => {
+        title.textContent = cycles[i].title;
+      });
+    } else {
+      shown.shape = shape;
+      page.cycles.hidden = cycles.length === 0;
+      page.cycleList.replaceChildren(...cycles.map(cycleView));
+    }
+  }
+
+  // The rows of the element [id], or of the one shown before if it is still drawn. Built again
+  // only when they change: text selected in them stays selected.
+  function showSelection(id) {
+    const selected = id === null ? cy.collection() : cy.getElementById(id);
+    shown.selected = selected.nonempty() ? id : null;
+    const rows = selected.nonempty() ? selected.data('detail') : [];
+    const text = JSON.stringify(rows);
+    if (text !== shown.rows) {
+      shown.rows = text;
+      page.selection.replaceChildren();
+      rows.forEach((row) => {
+        page.selection.appendChild(element('dt', '', row[0]));
+        page.selection.appendChild(element('dd', '', row[1]));
+      });
+      page.selectionHint.hidden = rows.length > 0;
+    }
+  }
+
+  function showWarnings(warnings) {
+    const text = JSON.stringify(warnings);
+    if (text !== shown.warnings) {
+      shown.warnings = text;
+      page.warningsTitle.textContent = 'Warnings (' + warnings.length + ')';
+      page.warningList.replaceChildren(...warnings.map((line) => element('li', '', line)));
+    }
+  }
+
+  function render(state) {
+    shown.state = state;
+    showStrip(state);
+    drawGraph(state.graph);
+    showCycles(state.cycles);
+    showSelection(shown.selected);
+    showWarnings(state.warnings);
   }
 
   function receive(text) {
@@ -243,7 +386,19 @@
       minZoom: 0.05,
       maxZoom: 4
     });
+    cy.on('tap', 'node, edge', (event) => showSelection(event.target.id()));
+    cy.on('tap', (event) => {
+      if (event.target === cy) {
+        showSelection(null);
+      }
+    });
     page.fit.addEventListener('click', fit);
+    page.all.addEventListener('change', () => {
+      if (shown.state !== null) {
+        drawGraph(shown.state.graph);
+        showSelection(shown.selected);
+      }
+    });
     window.addEventListener('resize', () => {
       cy.resize();
     });
