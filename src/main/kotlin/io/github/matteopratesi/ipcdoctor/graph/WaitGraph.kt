@@ -83,6 +83,56 @@ class IntLists internal constructor(private val start: IntArray, private val val
 }
 
 /**
+ * Orders by int keys with linear work: a check, then, if the keys are out of order, a stable LSD
+ * radix sort, a byte per pass. Negative keys come before the others.
+ */
+internal object IntOrder {
+    private const val BITS = 8
+    private const val RADIX = 1 shl BITS
+
+    /**
+     * The indices of [keys] in groups, group g being from[g] until from[g + 1], each group in
+     * increasing order of key; equal keys keep their order.
+     */
+    fun of(keys: IntArray, from: IntArray = intArrayOf(0, keys.size)): IntArray =
+        if (inOrder(keys, from)) IntArray(keys.size) { it } else byGroup(byKey(keys), from)
+
+    private fun inOrder(keys: IntArray, from: IntArray): Boolean {
+        for (g in 0 until from.size - 1) {
+            for (i in from[g] + 1 until from[g + 1]) if (keys[i - 1] > keys[i]) return false
+        }
+        return true
+    }
+
+    private fun byKey(keys: IntArray): IntArray {
+        var order = IntArray(keys.size) { it }
+        var next = IntArray(keys.size)
+        val count = IntArray(RADIX + 1)
+        for (shift in 0 until Int.SIZE_BITS step BITS) {
+            count.fill(0)
+            for (key in keys) count[digit(key, shift) + 1]++
+            for (d in 1..RADIX) count[d] += count[d - 1]
+            for (i in order) next[count[digit(keys[i], shift)]++] = i
+            order = next.also { next = order }
+        }
+        return order
+    }
+
+    // Each index in the place of its group, in the order of [order].
+    private fun byGroup(order: IntArray, from: IntArray): IntArray {
+        val group = IntArray(order.size)
+        for (g in 0 until from.size - 1) group.fill(g, from[g], from[g + 1])
+        val next = from.copyOf()
+        val grouped = IntArray(order.size)
+        for (i in order) grouped[next[group[i]]++] = i
+        return grouped
+    }
+
+    // The byte of [key] at [shift], with the sign bit flipped: negative keys come first.
+    private fun digit(key: Int, shift: Int): Int = ((key xor Int.MIN_VALUE) ushr shift) and (RADIX - 1)
+}
+
+/**
  * The threads of a snapshot and what each one waits for. Edges come only from the thread list.
  * A thread that any of the blocked threads of a process can release has one edge to that
  * process, and the process one edge to each of its threads in a blocking wait: the number of
@@ -141,15 +191,26 @@ internal class ThreadIndex(val snapshot: Snapshot) {
     private val first: IntArray
 
     init {
-        val processes = ArrayList<ProcessInfo>()
-        for (process in snapshot.processes.sortedBy { it.pid }) {
-            if (processByPid.putIfAbsent(process.pid, processes.size) == null) processes += process
+        val input = snapshot.processes
+        val processes = ArrayList<ProcessInfo>(input.size)
+        for (i in IntOrder.of(IntArray(input.size) { input[it].pid })) {
+            if (processByPid.putIfAbsent(input[i].pid, processes.size) == null) processes += input[i]
         }
-        val nodes = ArrayList<Node>()
+        // The threads of all the processes in one array, those of process p from[p] until from[p + 1]:
+        // one sort orders each process by tid.
+        val from = IntArray(processes.size + 1)
+        for ((p, process) in processes.withIndex()) from[p + 1] = from[p] + process.threads.size
+        val tids = IntArray(from[processes.size])
+        for ((p, process) in processes.withIndex()) {
+            for ((j, thread) in process.threads.withIndex()) tids[from[p] + j] = thread.tid
+        }
+        val order = IntOrder.of(tids, from)
+        val nodes = ArrayList<Node>(tids.size)
         first = IntArray(processes.size + 1)
         for ((p, process) in processes.withIndex()) {
             first[p] = nodes.size
-            for (thread in process.threads.sortedBy { it.tid }) {
+            for (k in from[p] until from[p + 1]) {
+                val thread = process.threads[order[k] - from[p]]
                 if (nodeByThread.putIfAbsent(key(process.pid, thread.tid), nodes.size) == null) {
                     nodes += Node(p, process.pid, thread)
                 }

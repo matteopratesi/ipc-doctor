@@ -694,6 +694,25 @@ class DeadlockAnalyzerTest {
     }
 
     @Test
+    fun processesAndThreadsOutOfOrderOrListedTwice() {
+        val graph = WaitGraph.of(
+            snapshot(
+                process(30, "c", other(2, "READY"), other(1, "READY"), other(2, "NANOSLEEP")),
+                process(10, "a", other(1, "READY")),
+                process(30, "again", other(3, "READY")),
+                process(20, "b"),
+            ),
+        )
+        // Kept once, the first time.
+        assertEquals(listOf(10 to "a", 20 to "b", 30 to "c"), graph.processes.map { it.pid to it.name })
+        assertEquals(
+            listOf("10/1 READY", "30/1 READY", "30/2 READY"),
+            graph.nodes.map { "${it.pid}/${it.tid} ${it.thread.state}" },
+        )
+        assertEquals(listOf(0 until 1, 1 until 1, 1 until 3), graph.processes.indices.map(graph::threadsOf))
+    }
+
+    @Test
     fun analysisGrowsLinearly() {
         val waiters = 50_000
         val analysis = analyze(
