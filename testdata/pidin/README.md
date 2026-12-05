@@ -71,3 +71,4 @@ Real `pidin` output from QNX OS 8.0, x86_64, QEMU image built with `mkqnximage`,
 - With `set -u`, an empty `"$@"` is an error: use `${1+"$@"}`.
 - Detached start needs stdin, stdout and stderr redirected. Then `nohup cmd … &`, `cmd … &` and `on -d cmd …` all return at once.
 - Without redirections, `nohup cmd &` and `on -d cmd` keep the SSH session open. The command survives when the session is killed.
+- `cp /tmp/ipcd/mutex-demo /tmp/ipcd/mutex-demo-long-name-0123 && cd /tmp/ipcd && nohup ./mutex-demo-long-name-0123 >/dev/null 2>&1 </dev/null &` keeps the session open too: `&` puts the whole list in the background, and the list has no redirections. The program survived when the session was killed.
