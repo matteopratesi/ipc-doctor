@@ -145,6 +145,36 @@ class ProcessTransportTest {
     }
 
     @Test
+    fun interruptDoesNotCutTheStopShort() {
+        // On SIGTERM the child waits for the file go, then exits: only a whole wait sees it end.
+        val trap = "echo > \"$dir/term\"; while [ ! -e \"$dir/go\" ]; do sleep 0.1; done; " +
+            "echo > \"$dir/done\"; exit 0"
+        val child = script("child", "trap '$trap' TERM; echo \$\$ > \"$dir/pid\"; while :; do sleep 0.1; done")
+        val runner = Thread.currentThread()
+        val interrupter = thread {
+            // During the run, then during the wait after SIGTERM.
+            if (waitFor(dir.resolve("pid"))) runner.interrupt()
+            if (waitFor(dir.resolve("term"))) runner.interrupt()
+            Files.writeString(dir.resolve("go"), "")
+        }
+        val result = ProcessTransport(listOf("$child")).run("x", Limits(LONG, MAX_STDOUT, MAX_STDERR))
+        val interrupted = Thread.interrupted()
+        val pid = Files.readString(dir.resolve("pid")).trim().toLong()
+        // Checked at once: the child is stopped and reaped before the run returns.
+        val gone = ProcessHandle.of(pid).isEmpty
+        try {
+            interrupter.join(TimeUnit.SECONDS.toMillis(2 * WAIT_SECONDS))
+        } finally {
+            Thread.interrupted()
+        }
+        assertTrue(interrupted)
+        // The shell may print that its sleep was terminated.
+        assertTrue(result is TransportResult.TimedOut, "$result")
+        assertTrue(Files.exists(dir.resolve("done")))
+        assertTrue(gone, "process $pid is still there")
+    }
+
+    @Test
     fun noProcessIsLeft() {
         val quick = script("quick", "echo \$\$ >> \"$dir/pids\"; echo \$1")
         val transport = ProcessTransport(listOf("$quick"))
@@ -186,6 +216,7 @@ class ProcessTransportTest {
         const val MAX_STDOUT = 65536
         const val MAX_STDERR = 8192
         const val SLOW = 2
+        const val LONG = 30
         const val WAIT_SECONDS = 10L
         const val POLL_MILLIS = 20L
         val LIMITS = Limits(1, MAX_STDOUT, MAX_STDERR)

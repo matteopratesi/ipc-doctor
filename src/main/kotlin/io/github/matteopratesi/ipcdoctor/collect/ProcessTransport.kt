@@ -16,7 +16,8 @@ import kotlin.concurrent.withLock
  * command is one argument. Standard input is closed at once; standard output and standard error
  * are read by two daemon threads within their limits. On timeout, on output over the limit and
  * on [close], the child and the descendants it still has get SIGTERM, then SIGKILL; no wait is
- * unbounded.
+ * unbounded. An interrupt ends the run as a timeout, but does not cut those waits short: the
+ * interrupt flag is set again once the child is stopped.
  *
  * A process left in the background by the child, or by a descendant, that already exited is no
  * longer a descendant and is not stopped. If it keeps a pipe open, the run still returns, and its
@@ -109,18 +110,19 @@ private class Child(private val process: Process, limits: Limits, private val de
         val end = try {
             end()
         } catch (ignored: InterruptedException) {
-            Thread.currentThread().interrupt()
-            End.TIMED_OUT
+            End.INTERRUPTED
         }
         if (end != End.EXITED) {
             Stop.process(process)
             Stop.await(stdout.done, Stop.READER_WAIT_NANOS)
         }
         Stop.await(stderr.done, Stop.READER_WAIT_NANOS)
+        // Once the child is stopped and its output read.
+        if (end == End.INTERRUPTED) Thread.currentThread().interrupt()
         return when (end) {
             End.EXITED -> TransportResult.Exited(process.exitValue(), stdout.text(), stderr.text())
             End.TOO_LARGE -> TransportResult.TooLarge(stderr.text())
-            End.TIMED_OUT -> TransportResult.TimedOut(stderr.text())
+            End.TIMED_OUT, End.INTERRUPTED -> TransportResult.TimedOut(stderr.text())
         }
     }
 
@@ -136,7 +138,7 @@ private class Child(private val process: Process, limits: Limits, private val de
 
     private fun remaining(): Long = maxOf(0, deadline - System.nanoTime())
 
-    private enum class End { EXITED, TOO_LARGE, TIMED_OUT }
+    private enum class End { EXITED, TOO_LARGE, TIMED_OUT, INTERRUPTED }
 }
 
 /**
@@ -190,7 +192,10 @@ private class Drain(private val input: InputStream, private val max: Int, privat
     }
 }
 
-/** Stops a child and the descendants it still has, and waits for them within a bound. */
+/**
+ * Stops a child and the descendants it still has, and waits for them within a bound. An interrupt
+ * does not cut a wait short: the interrupt flag is set again at its end.
+ */
 private object Stop {
     val READER_WAIT_NANOS: Long = TimeUnit.SECONDS.toNanos(2)
     private val TERM_WAIT_NANOS: Long = TimeUnit.SECONDS.toNanos(2)
@@ -207,28 +212,42 @@ private object Stop {
         }
     }
 
-    /** False if [latch] did not reach zero in [nanos]. Keeps the interrupt flag. */
-    fun await(latch: CountDownLatch, nanos: Long): Boolean = try {
-        latch.await(nanos, TimeUnit.NANOSECONDS)
-    } catch (ignored: InterruptedException) {
-        Thread.currentThread().interrupt()
-        false
-    }
+    /** False if [latch] did not reach zero in [nanos]. */
+    fun await(latch: CountDownLatch, nanos: Long): Boolean = whole(nanos) { latch.await(it, TimeUnit.NANOSECONDS) }
 
     private fun exited(handles: List<ProcessHandle>, nanos: Long): Boolean {
         val deadline = System.nanoTime() + nanos
         return handles.all { exited(it, deadline - System.nanoTime()) }
     }
 
-    private fun exited(handle: ProcessHandle, nanos: Long): Boolean = try {
-        handle.onExit().get(maxOf(0, nanos), TimeUnit.NANOSECONDS)
-        true
-    } catch (ignored: TimeoutException) {
-        false
-    } catch (ignored: ExecutionException) {
-        !handle.isAlive
-    } catch (ignored: InterruptedException) {
-        Thread.currentThread().interrupt()
-        !handle.isAlive
+    private fun exited(handle: ProcessHandle, nanos: Long): Boolean = whole(nanos) { left ->
+        try {
+            handle.onExit().get(left, TimeUnit.NANOSECONDS)
+            true
+        } catch (ignored: TimeoutException) {
+            false
+        } catch (ignored: ExecutionException) {
+            !handle.isAlive
+        }
+    }
+
+    // [wait] with what is left of [nanos], again after each interrupt until the deadline.
+    private fun whole(nanos: Long, wait: (Long) -> Boolean): Boolean {
+        val deadline = System.nanoTime() + nanos
+        var interrupted = false
+        var result = false
+        var waiting = true
+        while (waiting) {
+            val left = deadline - System.nanoTime()
+            try {
+                result = wait(maxOf(0, left))
+                waiting = false
+            } catch (ignored: InterruptedException) {
+                interrupted = true
+                waiting = left > 0
+            }
+        }
+        if (interrupted) Thread.currentThread().interrupt()
+        return result
     }
 }
