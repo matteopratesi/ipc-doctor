@@ -205,7 +205,9 @@ class CheckCliTest {
         val cases = listOf(
             "$link" to "is a symbolic link",
             "$folder" to "is a directory",
+            "/" to "is a directory",
             "$dir/missing/report.json" to "no such directory",
+            "$target/report.json" to "no such directory",
             "/dev/null" to "is a device",
         )
         for ((path, reason) in cases) {
