@@ -210,7 +210,7 @@ Exit status:
 | 1 | At least one confirmed cycle, and no error |
 | 2 | Any error: usage error, failed sample, failed write to standard output or to the report file, no memory left |
 
-An error wins over a deadlock. A signal, such as Ctrl-C, ends the check with 128 plus the signal number: nothing more is written, and the child process is stopped.
+An error wins over a deadlock. A signal, such as Ctrl-C, ends the check with 128 plus the signal number: nothing more is written, and the child and the descendants it still has get SIGTERM, then SIGKILL. A process left in the background by the child, or by a descendant, that already exited is not stopped: a `--ssh-command` script must end with `exec ssh ...`, as `~/qnx-ssh` in the quick start.
 
 ## SSH
 

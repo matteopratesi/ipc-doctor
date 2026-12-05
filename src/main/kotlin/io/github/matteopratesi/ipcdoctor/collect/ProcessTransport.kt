@@ -15,10 +15,12 @@ import kotlin.concurrent.withLock
  * Runs [argv] followed by the remote command as a child process, without a shell: the remote
  * command is one argument. Standard input is closed at once; standard output and standard error
  * are read by two daemon threads within their limits. On timeout, on output over the limit and
- * on [close], the child and its descendants get SIGTERM, then SIGKILL; no wait is unbounded.
+ * on [close], the child and the descendants it still has get SIGTERM, then SIGKILL; no wait is
+ * unbounded.
  *
- * A descendant whose parent has already exited is no longer listed as a descendant and is not
- * stopped. If it keeps a pipe open, the run still returns, and its reader thread stays.
+ * A process left in the background by the child, or by a descendant, that already exited is no
+ * longer a descendant and is not stopped. If it keeps a pipe open, the run still returns, and its
+ * reader thread stays.
  */
 class ProcessTransport(private val argv: List<String>) : Transport {
     override val program: String = argv.firstOrNull().orEmpty().substringAfterLast('/')
@@ -185,13 +187,13 @@ private class Drain(private val input: InputStream, private val max: Int, privat
     }
 }
 
-/** Stops a child and its descendants, and waits for them within a bound. */
+/** Stops a child and the descendants it still has, and waits for them within a bound. */
 private object Stop {
     val READER_WAIT_NANOS: Long = TimeUnit.SECONDS.toNanos(2)
     private val TERM_WAIT_NANOS: Long = TimeUnit.SECONDS.toNanos(2)
     private val KILL_WAIT_NANOS: Long = TimeUnit.SECONDS.toNanos(2)
 
-    /** SIGTERM to the child and its descendants, then SIGKILL to those still alive. Never throws. */
+    /** SIGTERM to the child and the descendants it still has, then SIGKILL to those alive. Never throws. */
     fun process(process: Process) {
         // Listed while the child is alive: once it is gone, its children are no longer its descendants.
         val handles = process.descendants().toList() + process.toHandle()
