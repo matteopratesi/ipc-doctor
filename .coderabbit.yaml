@@ -38,20 +38,37 @@ reviews:
         Kotlin host tool for Linux, Java 21 bytecode. The pidin package parses
         text produced on another machine. Review strictly that no input can
         make a parser throw, hang, read without bounds or drop a row without a
-        warning, and that a value cut by pidin is never read as complete.
-        Review error handling and exit status: 0 success, 2 any error, 1
-        reserved for a deadlock found by the check command. Flag any output of
-        durations or performance figures of the target. Do not ask for KDoc on
-        declarations whose name says what they do.
+        warning, and that a value cut by pidin is never read as complete. The
+        collect package runs the system ssh client, or the executable given
+        with --ssh-command, through ProcessBuilder. Review strictly that no
+        argument passes through a local shell, that the remote command is
+        built from constants and validated numbers only, that the child
+        process is always stopped and reaped on timeout, on oversized output
+        and on exit, that standard output and standard error are both
+        drained within a size limit, and that no wait is unbounded. The
+        graph package must never report a deadlock from incomplete data: a
+        missing or partial process makes a wait open. Its work must grow
+        linearly with the number of threads, without recursion on input
+        size. The report file is written to a temporary file and renamed,
+        and a symbolic link is never replaced or followed. Review error
+        handling and exit status: 0 no deadlock, 1 deadlock found by the
+        check command, 2 any error, usage errors included. Flag any output
+        of durations, timestamps or performance figures of the target. Do
+        not ask for KDoc on declarations whose name says what they do.
     - path: "src/test/**/*.kt"
       instructions: >-
         JUnit 5 tests. testdata/pidin/**/*.txt is real pidin output, excluded
         from review: expected values come from those files and from the
         EXPECTED.md next to them. RawSamplesTest runs only when
         IPCD_RAW_SAMPLES points to full captures kept outside the repository.
-        Flag tests that cannot fail, tests that depend on the machine or on
-        execution order, and missing cases for malformed input. Do not ask to
-        replace literal expected values with constants.
+        Tests of the collect and cli packages start child processes from
+        shell scripts that the test writes in the build directory: they
+        never run the real ssh and never open a network connection. Two
+        tests assert results that docs/MODEL.md lists as limits of the
+        model. Flag tests that cannot fail, tests that depend on the machine
+        or on execution order, tests that assert an elapsed time or can wait
+        without a bound, and missing cases for malformed input. Do not ask
+        to replace literal expected values with constants.
     - path: "**/*.gradle.kts"
       instructions: >-
         Gradle 9 Kotlin DSL, one module, built with JDK 21 or later for Java
