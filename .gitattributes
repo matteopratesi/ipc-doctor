@@ -1,1 +1,4 @@
 testdata/pidin/** -text linguist-generated=true
+/gradlew text eol=lf
+*.bat text eol=crlf
+*.jar binary
