@@ -6,7 +6,7 @@ set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 
 (($# == 1)) && [[ $1 =~ ^[a-z0-9][a-z0-9-]*$ ]] ||
-  ipcd_die "usage: ${0##*/} <name>, with name made of [a-z0-9-]"
+  ipcd_die_usage "usage: ${0##*/} <name>, with name made of [a-z0-9-]"
 
 out=$IPCD_ROOT/captures/raw/$1
 remote_fds=$IPCD_REMOTE_DIR/capture-fds.txt

@@ -4,6 +4,9 @@
 # IPCD_SSH         command that runs its arguments as a shell command on the target
 # IPCD_REMOTE_DIR  directory for the demo binaries and logs on the target
 # QNX_ENV          QNX SDP environment script
+#
+# Exit status of the scripts: 1 for runtime errors, 2 for usage errors,
+# bad values of these variables included.
 
 IPCD_SSH=${IPCD_SSH:-$HOME/qnx-vm/vm-ssh.sh}
 IPCD_REMOTE_DIR=${IPCD_REMOTE_DIR:-/tmp/ipcd}
@@ -18,9 +21,14 @@ ipcd_die() {
   exit 1
 }
 
+ipcd_die_usage() {
+  printf '%s: %s\n' "${0##*/}" "$*" >&2
+  exit 2
+}
+
 # The remote directory ends up in remote shell commands: allow only plain paths.
 [[ $IPCD_REMOTE_DIR =~ ^/[A-Za-z0-9._/-]+$ && $IPCD_REMOTE_DIR != *..* ]] ||
-  ipcd_die "IPCD_REMOTE_DIR must be an absolute path of [A-Za-z0-9._/-]: $IPCD_REMOTE_DIR"
+  ipcd_die_usage "IPCD_REMOTE_DIR must be an absolute path of [A-Za-z0-9._/-]: $IPCD_REMOTE_DIR"
 
 ipcd_remote() {
   "$IPCD_SSH" "$@" </dev/null

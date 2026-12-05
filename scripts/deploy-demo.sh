@@ -5,7 +5,7 @@
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 
-(($# == 0)) || ipcd_die "usage: ${0##*/}"
+(($# == 0)) || ipcd_die_usage "usage: ${0##*/}"
 
 for prog in "${IPCD_PROGRAMS[@]}"; do
   [[ -f $IPCD_BUILD_DIR/$prog ]] || ipcd_die "missing $IPCD_BUILD_DIR/$prog: run scripts/build-demo.sh"

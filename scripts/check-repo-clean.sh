@@ -6,10 +6,11 @@
 #
 # Usage: scripts/check-repo-clean.sh [<commit>]
 # Without <commit> it checks the index.
+# Exit status: 0 clean, 1 not clean or error, 2 usage error.
 set -euo pipefail
 
 if (($# > 1)); then
-  echo "usage: $0 [<commit>]" >&2
+  echo "usage: ${0##*/} [<commit>]" >&2
   exit 2
 fi
 if (($# == 1)) && ! git rev-parse --verify --quiet "$1^{commit}" >/dev/null; then
@@ -84,7 +85,7 @@ while IFS=$'\t' read -r -d '' meta path; do
     fi
   done
 done < <(entries "$@")
-wait "$!" || { echo "check-repo-clean: cannot list the files" >&2; exit 2; }
+wait "$!" || { echo "check-repo-clean: cannot list the files" >&2; exit 1; }
 
 if ((failed)); then
   echo "check-repo-clean: FAILED" >&2
