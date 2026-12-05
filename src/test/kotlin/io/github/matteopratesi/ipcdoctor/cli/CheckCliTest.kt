@@ -377,6 +377,10 @@ class CheckCliTest {
             listOf("-p", "0", "qnx-target"),
             listOf("-p", "65536", "qnx-target"),
             listOf("-i", "", "qnx-target"),
+            // Only -o can be repeated.
+            listOf("-p", "2222", "-p", "3333", "qnx-target"),
+            listOf("-i", "/nonexistent/a", "-i", "/nonexistent/b", "qnx-target"),
+            listOf("-p2222", "-p", "2222", "qnx-target"),
         )
         for (args in cases) {
             val result = ipcdoctor(listOf("check") + args, direct)

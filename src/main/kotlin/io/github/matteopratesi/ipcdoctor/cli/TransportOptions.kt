@@ -2,10 +2,12 @@
 package io.github.matteopratesi.ipcdoctor.cli
 
 import com.github.ajalt.clikt.parameters.groups.OptionGroup
+import com.github.ajalt.clikt.parameters.options.NullableOption
 import com.github.ajalt.clikt.parameters.options.convert
 import com.github.ajalt.clikt.parameters.options.flag
 import com.github.ajalt.clikt.parameters.options.multiple
 import com.github.ajalt.clikt.parameters.options.option
+import com.github.ajalt.clikt.parameters.options.transformAll
 import com.github.ajalt.clikt.parameters.types.int
 import com.github.ajalt.clikt.parameters.types.restrictTo
 import io.github.matteopratesi.ipcdoctor.collect.Collector
@@ -22,9 +24,11 @@ internal class TransportOptions : OptionGroup() {
     val port: Int? by option("-p", metavar = "<port>", help = "Port of ssh on the target")
         .int()
         .restrictTo(1, SshCommand.MAX_PORT)
+        .once()
 
     val identity: String? by option("-i", metavar = "<file>", help = "Identity file of ssh")
         .convert { value -> SshCommand.identityProblem(value)?.let { fail(it) } ?: value }
+        .once()
 
     val sshOptions: List<String> by option(
         "-o",
@@ -70,4 +74,10 @@ internal class TransportOptions : OptionGroup() {
         const val MIN_TIMEOUT = 5
         const val MAX_TIMEOUT = 600
     }
+}
+
+// A second value is a usage error: Clikt would keep the last one.
+private fun <T : Any> NullableOption<T, T>.once(): NullableOption<T, T> = transformAll { values ->
+    if (values.size > 1) fail("given more than once")
+    values.firstOrNull()
 }

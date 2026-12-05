@@ -133,7 +133,7 @@ One source for each run: capture directories, a destination for `ssh`, or an exe
 |---|---|
 | `--from <dir>` | A capture directory, as written by `scripts/capture.sh`. Each one is a sample, in the order given. At most 100 |
 | `<destination>` | The target for `ssh`, as `[user@]host`. It cannot start with `-` |
-| `-p <port>`, `-i <file>`, `-o <option>` | Port, identity file and options for `ssh`. `-o` can be repeated |
+| `-p <port>`, `-i <file>`, `-o <option>` | Port, identity file and options for `ssh`. Only `-o` can be repeated |
 | `--ssh-command <executable>` | Instead of `ssh`: an executable that runs its only argument as a shell command on the target, as `IPCD_SSH` does |
 | `--samples <n>` | Samples to take, 1 to 100. Default 2 |
 | `--interval-ms <n>` | Milliseconds between two samples, 0 to 60000. Default 1000 |
