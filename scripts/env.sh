@@ -26,9 +26,14 @@ ipcd_die_usage() {
   exit 2
 }
 
-# The remote directory ends up in remote shell commands: allow only plain paths.
-[[ $IPCD_REMOTE_DIR =~ ^/[A-Za-z0-9._/-]+$ && $IPCD_REMOTE_DIR != *..* ]] ||
-  ipcd_die_usage "IPCD_REMOTE_DIR must be an absolute path of [A-Za-z0-9._/-]: $IPCD_REMOTE_DIR"
+# The remote directory ends up in remote shell commands: allow only absolute
+# paths made of [A-Za-z0-9._-] components, none of them . or ..
+ipcd_path_re='^(/[A-Za-z0-9._-]+)+/?$'
+ipcd_dots_re='(^|/)\.\.?(/|$)'
+[[ $IPCD_REMOTE_DIR =~ $ipcd_path_re && ! $IPCD_REMOTE_DIR =~ $ipcd_dots_re ]] ||
+  ipcd_die_usage "IPCD_REMOTE_DIR must be an absolute path of [A-Za-z0-9._-] components, without . or ..: $IPCD_REMOTE_DIR"
+IPCD_REMOTE_DIR=${IPCD_REMOTE_DIR%/}
+unset ipcd_path_re ipcd_dots_re
 
 ipcd_remote() {
   "$IPCD_SSH" "$@" </dev/null
