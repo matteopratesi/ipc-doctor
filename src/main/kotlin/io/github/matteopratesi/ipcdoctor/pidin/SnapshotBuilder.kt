@@ -40,6 +40,9 @@ object SnapshotBuilder {
 
     private class Join(threads: ThreadList, channels: List<ChannelsProcess>, fds: List<FdsProcess>) {
         private val nameWarnings = mutableListOf<String>()
+
+        // One list per set of sources, shared: a capture can hold a million processes.
+        private val seenLists = HashMap<List<String>, List<String>>()
         val processes: List<ProcessInfo>
 
         init {
@@ -66,6 +69,7 @@ object SnapshotBuilder {
             partial: Boolean,
         ): ProcessInfo {
             val path = channels?.path ?: fds?.path
+            val seen = listOfNotNull(threads?.let { "threads" }, channels?.let { "channels" }, fds?.let { "fds" })
             val last = path?.substringAfterLast('/')
             if (threads != null && last != null && !related(threads.name, last)) {
                 nameWarnings += "pid $pid: name '${PidinText.excerpt(threads.name)}' in the thread list, " +
@@ -75,7 +79,7 @@ object SnapshotBuilder {
                 pid = pid,
                 name = threads?.name?.takeIf { it.isNotEmpty() } ?: last.orEmpty(),
                 path = path,
-                seenIn = listOfNotNull(threads?.let { "threads" }, channels?.let { "channels" }, fds?.let { "fds" }),
+                seenIn = seenLists.getOrPut(seen) { seen },
                 partial = partial,
                 threads = threads?.threads.orEmpty(),
                 channels = channels?.channels.orEmpty(),

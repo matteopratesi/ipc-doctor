@@ -19,11 +19,18 @@ internal const val EXIT_OK = 0
 // Any error. 1 is kept for the check command: a deadlock was found.
 internal const val EXIT_ERROR = 2
 
+// A constant, so that printing it does not build a string.
+private const val OUT_OF_MEMORY = "$PROGRAM: out of memory"
+
 fun main(args: Array<String>) {
     // A JVM that dies of an exception exits with 1, which would read as a deadlock found.
     Thread.setDefaultUncaughtExceptionHandler { _, e ->
-        System.err.println("$PROGRAM: internal error: $e")
-        System.err.print(e.stackTraceToString())
+        if (e is OutOfMemoryError) {
+            System.err.println(OUT_OF_MEMORY)
+        } else {
+            System.err.println("$PROGRAM: internal error: $e")
+            System.err.print(e.stackTraceToString())
+        }
         exitProcess(EXIT_ERROR)
     }
     val out = PrintStream(FileOutputStream(FileDescriptor.out), false, Charsets.UTF_8)
@@ -32,7 +39,7 @@ fun main(args: Array<String>) {
 
 /** Runs the command line [args] and returns the exit status. Writes only to [out] and [err]. */
 internal fun run(args: Array<String>, out: PrintStream, err: PrintStream): Int {
-    val command = IpcDoctor().subcommands(SnapshotCommand())
+    val command = IpcDoctor().subcommands(SnapshotCommand(out))
     command.context {
         echoMessage = { _, message, newline, toErr ->
             val stream = if (toErr) err else out

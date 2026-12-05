@@ -13,8 +13,8 @@ data class Line(val number: Int, val text: String)
  */
 data class Parsed<T>(val status: SourceStatus, val value: T, val warnings: List<String>, val rows: Int = 0)
 
-/** The header and the data lines of one `pidin` output. */
-class PidinBody(val header: Line, val lines: List<Line>)
+/** The header and the data lines of one `pidin` output. [lines] is read once, a line at a time. */
+class PidinBody(val header: Line, val lines: Sequence<Line>)
 
 /** Warnings of one source: at most [PidinText.MAX_WARNINGS] about lines, then a count. */
 class Warnings(private val source: String) {
@@ -70,17 +70,18 @@ object PidinText {
      * The header, which is the first line that is not blank and must match [header], and the
      * data lines after it. Blank lines and copies of the header are skipped. Lines longer than
      * [MAX_LINE_LENGTH] are left out with a warning. Null, with a warning, if there is no header.
+     * The lines are not kept: memory does not grow with their number.
      */
     fun body(text: String, header: Regex, warnings: Warnings): PidinBody? {
-        val lines = lines(text).filterNot { blank(it.text) }.toList()
-        val first = lines.firstOrNull()
+        val lines = lines(text).filterNot { blank(it.text) }.iterator()
+        val first = if (lines.hasNext()) lines.next() else null
         val found = first?.takeIf { it.text.length <= MAX_LINE_LENGTH && header.matches(it.text) }
         if (first == null) {
             warnings.note("empty")
         } else if (found == null) {
             warnings.add(first, "unexpected header")
         }
-        return found?.let { h -> PidinBody(h, lines.drop(1).filter { keep(it, h, warnings) }) }
+        return found?.let { h -> PidinBody(h, lines.asSequence().filter { keep(it, h, warnings) }) }
     }
 
     /**
