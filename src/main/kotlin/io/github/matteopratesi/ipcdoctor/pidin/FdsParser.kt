@@ -73,10 +73,12 @@ object FdsParser {
             private set
 
         fun read(line: Line) {
+            val long = line.text.length > PidinText.MAX_LINE_LENGTH
             val indented = line.text.startsWith('\t')
-            val fd = if (indented) FD.matchEntire(line.text) else null
-            val process = if (indented) null else PROCESS.matchEntire(line.text)
+            val fd = if (indented && !long) FD.matchEntire(line.text) else null
+            val process = if (indented || long) null else PROCESS.matchEntire(line.text)
             when {
+                long -> drop(line, PidinText.TOO_LONG)
                 fd != null -> fd(line, fd)
                 process != null -> process(line, process)
                 else -> drop(line, if (indented) "not an fd line" else "not a process or fd line")

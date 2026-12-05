@@ -58,6 +58,7 @@ class Warnings(private val source: String) {
  */
 object PidinText {
     const val MAX_LINE_LENGTH = 4096
+    const val TOO_LONG = "line longer than $MAX_LINE_LENGTH characters"
     const val MAX_WARNINGS = 20
     const val MAX_EXCERPT = 80
     private val PRINTABLE = ' '..'~'
@@ -69,8 +70,9 @@ object PidinText {
     /**
      * The header, which is the first line that is not blank and must match [header], and the
      * data lines after it. Blank lines and copies of the header are skipped. Lines longer than
-     * [MAX_LINE_LENGTH] are left out with a warning. Null, with a warning, if there is no header.
-     * The lines are not kept: memory does not grow with their number.
+     * [MAX_LINE_LENGTH] go to the parser, which leaves them out with the warning [TOO_LONG] and
+     * reads at most their first [MAX_LINE_LENGTH] chars. Null, with a warning, if there is no
+     * header. The lines are not kept: memory does not grow with their number.
      */
     fun body(text: String, header: Regex, warnings: Warnings): PidinBody? {
         val lines = lines(text).filterNot { blank(it.text) }.iterator()
@@ -81,7 +83,7 @@ object PidinText {
         } else if (found == null) {
             warnings.add(first, "unexpected header")
         }
-        return found?.let { h -> PidinBody(h, lines.asSequence().filter { keep(it, h, warnings) }) }
+        return found?.let { h -> PidinBody(h, lines.asSequence().filterNot { copy(it, h) }) }
     }
 
     /**
@@ -114,11 +116,8 @@ object PidinText {
 
     private fun blank(text: String): Boolean = text.all { it == ' ' }
 
-    private fun keep(line: Line, header: Line, warnings: Warnings): Boolean {
-        val tooLong = line.text.length > MAX_LINE_LENGTH
-        if (tooLong) warnings.drop(line, "line longer than $MAX_LINE_LENGTH characters")
-        return !tooLong && line.text.trimEnd(' ') != header.text.trimEnd(' ')
-    }
+    private fun copy(line: Line, header: Line): Boolean =
+        line.text.length <= MAX_LINE_LENGTH && line.text.trimEnd(' ') == header.text.trimEnd(' ')
 }
 
 /** The named group [name] as an Int; null if the group did not match or the number does not fit. */

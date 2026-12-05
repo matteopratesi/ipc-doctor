@@ -92,6 +92,21 @@ class ChannelsParserTest {
     }
 
     @Test
+    fun longLineEndsTheProcess() {
+        val long = thread(6, 1, "bin/" + "x".repeat(PidinText.MAX_LINE_LENGTH))
+        val parsed = parse(text(listOf(HEADER, thread(5, 1, "bin/a"), long, channel("00000001", "0000004a"))))
+        assertEquals(SourceStatus.PARTIAL, parsed.status)
+        assertEquals(listOf(ChannelsProcess(5, "bin/a", emptyList())), parsed.value)
+        assertEquals(
+            listOf(
+                "channels.txt:3: line longer than 4096 characters",
+                "channels.txt:4: channel line without a thread line before it",
+            ),
+            parsed.warnings.map { it.substringBefore(": '") },
+        )
+    }
+
+    @Test
     fun typeWithWordsAndIndentWithSpaces() {
         val parsed = parse(
             text(

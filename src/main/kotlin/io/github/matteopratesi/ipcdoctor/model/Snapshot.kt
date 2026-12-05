@@ -56,6 +56,7 @@ enum class SourceStatus {
  *   for programs outside the boot image: `tmp/ipcd/audio-srv`.
  * @property seenIn the sources that list the process: `threads`, `channels`, `fds`, in this order.
  * @property partial at least one line of the thread list with this pid could not be read.
+ *   [threads] is empty if none could.
  */
 @Serializable
 data class ProcessInfo(

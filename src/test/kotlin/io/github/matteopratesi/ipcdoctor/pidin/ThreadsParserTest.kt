@@ -238,12 +238,24 @@ class ThreadsParserTest {
     @Test
     fun veryLongLineIsLeftOut() {
         val long = line(3, 1, "long", "1", "RECEIVE", "1".repeat(5000))
-        val parsed = parse(text(listOf(HEADER, PROCNTO, long)))
+        val parsed = parse(text(listOf(HEADER, PROCNTO, long, "x".repeat(5000))))
         assertEquals(SourceStatus.PARTIAL, parsed.status)
         assertEquals(listOf(1), parsed.value.processes.map { it.pid })
-        val warning = parsed.warnings.single()
-        assertTrue(warning.startsWith("threads.txt:3: line longer than 4096 characters: '"))
-        assertTrue(warning.length < 200)
+        // Its pid is read from its start.
+        assertEquals(setOf(3), parsed.value.partialPids)
+        assertEquals(2, parsed.warnings.size)
+        for ((number, warning) in listOf(3, 4).zip(parsed.warnings)) {
+            assertTrue(warning.startsWith("threads.txt:$number: line longer than 4096 characters: '"))
+            assertTrue(warning.length < 200)
+        }
+    }
+
+    @Test
+    fun tidOutOfRangeMarksThePid() {
+        val parsed = parse(text(listOf(HEADER, PROCNTO, line(5, "99999999999", "five", "main", "RECEIVE", "1"))))
+        assertEquals(SourceStatus.PARTIAL, parsed.status)
+        assertEquals(setOf(5), parsed.value.partialPids)
+        assertTrue(parsed.warnings.single().startsWith("threads.txt:3: pid or tid out of range: '"))
     }
 
     @Test

@@ -50,12 +50,15 @@ object ThreadsParser {
             private set
 
         fun read(line: Line) {
-            val start = START.find(line.text)
+            // Of a line too long to read, only the pid at its start.
+            val long = line.text.length > PidinText.MAX_LINE_LENGTH
+            val start = START.find(line.text.take(PidinText.MAX_LINE_LENGTH))
             val pid = start?.int("pid")
             val tid = start?.int("tid")
             when {
+                long -> drop(line, pid, PidinText.TOO_LONG)
                 start == null -> warnings.drop(line, "not a thread line")
-                pid == null || tid == null -> warnings.drop(line, "pid or tid out of range")
+                pid == null || tid == null -> drop(line, pid, "pid or tid out of range")
                 else -> fields(line, pid, tid, start.range.last - columns.tidEnd)
             }
         }
@@ -91,9 +94,9 @@ object ThreadsParser {
             rows++
         }
 
-        private fun drop(line: Line, pid: Int, message: String) {
+        private fun drop(line: Line, pid: Int?, message: String) {
             warnings.drop(line, message)
-            partialPids += pid
+            if (pid != null) partialPids += pid
         }
 
         // No tab, and a space before each column that the line reaches.

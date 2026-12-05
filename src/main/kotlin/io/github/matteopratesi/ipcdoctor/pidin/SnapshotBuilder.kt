@@ -49,7 +49,9 @@ object SnapshotBuilder {
             val byThreads = threads.processes.associateBy { it.pid }
             val byChannels = channels.associateBy { it.pid }
             val byFds = fds.associateBy { it.pid }
-            processes = (byThreads.keys + byChannels.keys + byFds.keys).sorted().map { pid ->
+            // A pid of the thread list whose lines were all left out is still there, partial.
+            val pids = byThreads.keys + threads.partialPids + byChannels.keys + byFds.keys
+            processes = pids.sorted().map { pid ->
                 process(pid, byThreads[pid], byChannels[pid], byFds[pid], pid in threads.partialPids)
             }
         }
@@ -69,7 +71,8 @@ object SnapshotBuilder {
             partial: Boolean,
         ): ProcessInfo {
             val path = channels?.path ?: fds?.path
-            val seen = listOfNotNull(threads?.let { "threads" }, channels?.let { "channels" }, fds?.let { "fds" })
+            val inThreads = threads != null || partial
+            val seen = listOfNotNull("threads".takeIf { inThreads }, channels?.let { "channels" }, fds?.let { "fds" })
             val last = path?.substringAfterLast('/')
             if (threads != null && last != null && !related(threads.name, last)) {
                 nameWarnings += "pid $pid: name '${PidinText.excerpt(threads.name)}' in the thread list, " +

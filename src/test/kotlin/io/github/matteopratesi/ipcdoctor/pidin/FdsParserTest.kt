@@ -151,6 +151,21 @@ class FdsParserTest {
     }
 
     @Test
+    fun longLineEndsTheProcess() {
+        val long = "       6 bin/" + "x".repeat(PidinText.MAX_LINE_LENGTH)
+        val parsed = parse(text(listOf(HEADER, "       5 bin/a", long, "\t   0s      1 <procnto>:1")))
+        assertEquals(SourceStatus.PARTIAL, parsed.status)
+        assertEquals(listOf(FdsProcess(5, "bin/a", emptyList())), parsed.value)
+        assertEquals(
+            listOf(
+                "fds.txt:3: line longer than 4096 characters",
+                "fds.txt:4: fd line without a process line before it",
+            ),
+            parsed.warnings.map { it.substringBefore(": '") },
+        )
+    }
+
+    @Test
     fun fdLineIndentedWithSpaces() {
         val parsed = parse(
             text(listOf(HEADER, "       5 bin/a", "\t   0s      1 <procnto>:1", "      4       1 <procnto>:1")),

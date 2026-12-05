@@ -37,9 +37,11 @@ object ChannelsParser {
             private set
 
         fun read(line: Line) {
-            val thread = THREAD.matchEntire(line.text)
-            val channel = if (thread == null) CHANNEL.matchEntire(line.text) else null
+            val long = line.text.length > PidinText.MAX_LINE_LENGTH
+            val thread = if (long) null else THREAD.matchEntire(line.text)
+            val channel = if (long || thread != null) null else CHANNEL.matchEntire(line.text)
             when {
+                long -> drop(line, PidinText.TOO_LONG)
                 thread != null -> thread(line, thread)
                 channel != null -> channel(line, channel)
                 else -> drop(line, "not a thread or channel line")

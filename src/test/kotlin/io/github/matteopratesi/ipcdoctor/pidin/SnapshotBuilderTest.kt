@@ -2,6 +2,7 @@
 package io.github.matteopratesi.ipcdoctor.pidin
 
 import io.github.matteopratesi.ipcdoctor.model.ConnId
+import io.github.matteopratesi.ipcdoctor.model.ProcessInfo
 import io.github.matteopratesi.ipcdoctor.model.SourceStatus.ERROR
 import io.github.matteopratesi.ipcdoctor.model.SourceStatus.MISSING
 import io.github.matteopratesi.ipcdoctor.model.SourceStatus.OK
@@ -73,6 +74,20 @@ class SnapshotBuilderTest {
         assertEquals(PARTIAL, snapshot.sources.threads)
         assertEquals(listOf(true, false), snapshot.processes.map { it.partial })
         assertEquals(listOf(2), snapshot.processes.first().threads.map { it.tid })
+    }
+
+    @Test
+    fun pidOnlyInLinesLeftOutIsAPartialProcess(@TempDir dir: Path) {
+        val broken = thread(7, "seven").replaceFirst("seven", "sev\ten")
+        val long = thread(8, "eight").padEnd(PidinText.MAX_LINE_LENGTH + 1, 'x')
+        write(dir, CaptureDir.THREADS, listOf(THREADS_HEADER, thread(6, "six"), broken, long))
+        write(dir, CaptureDir.CHANNELS, listOf(CHANNELS_HEADER, channels(8, "bin/eight")))
+        val snapshot = SnapshotBuilder.build(CaptureDir.read(dir))
+        assertEquals(listOf(6, 7, 8), snapshot.processes.map { it.pid })
+        val (six, seven, eight) = snapshot.processes
+        assertEquals(false, six.partial)
+        assertEquals(ProcessInfo(7, "", seenIn = listOf("threads"), partial = true), seven)
+        assertEquals(ProcessInfo(8, "eight", "bin/eight", listOf("threads", "channels"), partial = true), eight)
     }
 
     @Test
