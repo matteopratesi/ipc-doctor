@@ -9,6 +9,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -25,21 +26,25 @@ class ShutdownGateTest {
                 ReportFile.write(file, gate) { out ->
                     out.write("{\"new\":".toByteArray())
                     writing.countDown()
-                    release.await()
+                    release.await(WAIT_SECONDS, TimeUnit.SECONDS)
                     out.write("true}\n".toByteArray())
                 }
             }
         }
-        assertTrue(writing.await(WAIT_SECONDS, TimeUnit.SECONDS))
-        assertEquals(1, temporaries(dir))
-        // The shutdown hook. The write outlasts its wait: the JVM would halt before the write ends,
-        // and before its finally. The temporary file goes at once.
-        gate.close()
-        assertEquals(0, temporaries(dir))
-        assertEquals("old\n", Files.readString(file))
-        // A write that goes on before the JVM halts cannot rename the temporary file.
-        release.countDown()
-        writer.join(TimeUnit.SECONDS.toMillis(WAIT_SECONDS))
+        try {
+            assertTrue(writing.await(WAIT_SECONDS, TimeUnit.SECONDS))
+            assertEquals(1, temporaries(dir))
+            // The shutdown hook. The write outlasts its wait: the JVM would halt before the write
+            // ends, and before its finally. The temporary file goes at once.
+            gate.close()
+            assertEquals(0, temporaries(dir))
+            assertEquals("old\n", Files.readString(file))
+        } finally {
+            // A write that goes on before the JVM halts cannot rename the temporary file.
+            release.countDown()
+            writer.join(TimeUnit.SECONDS.toMillis(WAIT_SECONDS))
+        }
+        assertFalse(writer.isAlive)
         assertNotNull(result)
         assertEquals(listOf("report.json"), Files.list(dir).use { list -> list.map { "${it.fileName}" }.toList() })
         assertEquals("old\n", Files.readString(file))
