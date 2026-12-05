@@ -79,7 +79,7 @@ The scenarios are described in [`demo/README.md`](demo/README.md).
 | `threads-v.txt`, read if present | `pidin -v -F "%a %b %N %h %J %B"` |
 | `threads.txt`, read otherwise | `pidin -F "%a %b %N %h %J %B"` |
 | `channels.txt` | `pidin channels` |
-| `fds.txt` | `pidin fds` |
+| `fds.txt` | `timeout 5 pidin fds` |
 
 With `-v` the Blocked column also names the server and the connection, and MUTEX values are not cut.
 
@@ -88,18 +88,18 @@ With `-v` the Blocked column also names the server and the connection, and MUTEX
 | `threadsVerbose` | The threads come from `threads-v.txt` |
 | `sources` | `ok`, `partial`, `missing` or `error` for `threads`, `channels` and `fds`. `timeout` is reserved for the collection over SSH |
 | `warnings` | What could not be read |
-| `processes[]` | `pid`, `name`, `path`; `seenIn`: the files that list the process; `partial`: a line of its threads was left out |
+| `processes[]` | `pid`, `name`, `path`; `seenIn`: the files that list the process; `partial`: a line of the thread list with its pid was left out, a repeated thread included. A pid seen only in lines left out is a process with `partial` and no threads |
 | `processes[].threads[]` | `tid`, `name`, `state`; `blockedRaw`: the Blocked column as printed; `wait`: what the thread waits for |
 | `processes[].channels[]` | `chid`, `flags`, `pulseQ`, `sendQ`, `receiveQ`, `replyQ`, `type`. `pidin` prints `chid` and `flags` in hex |
 | `processes[].connections[]` | One per line of `pidin fds`: `fd` (`id`, `side`), `serverPid`, `kind`, `raw`. `CHANNEL` adds `serverName` and `chid`; `MOUNT` adds `offset` and `target`; `FILE` adds `mode`, `offset` and `target`; `OTHER` adds the same when the text has that form |
 
-`wait.type` is `process` for SEND and REPLY: `kind`, the server `pid`, and with `-v` also `name`, `coid`, `chid` and `scoid`; `channel` for RECEIVE: `chid`; `mutex`: `addr`, `ownerPid`, `ownerTid` and `count`; `sync` for CONDVAR and SEM: `kind` and `addr`; `thread` for JOIN: `tid`. A field that is not known is left out. A value that `pidin` may have cut never gives a pid or a tid that may be incomplete.
+`wait.type` is `process` for SEND and REPLY: `kind`, the server `pid`, and with `-v` also `name`, `coid`, `chid` and `scoid`; `channel` for RECEIVE: `chid`; `mutex`: `addr`, `ownerPid`, `ownerTid` and `count`; `sync` for CONDVAR and SEM: `kind` and `addr`; `thread` for JOIN: `tid`. A field that is not known is left out. A value that `pidin` may have cut never gives a number that may be incomplete, other than `count`: it is read from whatever digits follow `#`.
 
-A line that cannot be read is left out and makes its file `partial`. Each warning also goes to standard error as `ipcdoctor: warning: <text>`. A warning about a line reads `<file>:<line>: <message>: '<line>'`.
+A line that cannot be read is left out and makes its file `partial`, as does a line that repeats a thread, a chid or an fd already read: the first one is kept. Each warning also goes to standard error as `ipcdoctor: warning: <text>`. A warning about a line reads `<file>:<line>: <message>: '<quote>'`. The quote is the line, or the Blocked value for a warning about it, cut to 80 bytes, with `?` for each byte outside printable ASCII.
 
 Without a readable thread list nothing is printed on standard output. A missing or unreadable `channels.txt` or `fds.txt` only shows in `sources` and `warnings`.
 
-Exit status: 0 the JSON was printed, with or without warnings; 2 any error, such as a usage error, no readable thread list, or a failed write to standard output. 1 is reserved for the `check` command: deadlock found.
+Exit status: 0 the JSON was printed, with or without warnings, or the help asked for with `--help`; 2 any error, such as a usage error, no readable thread list, a failed write to standard output, or no memory left. 1 is reserved for the `check` command: deadlock found.
 
 ## Configuration
 

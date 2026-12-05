@@ -10,7 +10,8 @@ data class Blocked(val wait: Wait?, val warning: String? = null)
 
 /**
  * Reads the Blocked column of `pidin -F "%a %b %N %h %J %B"`, with or without `-v`.
- * Numbers are decimal. A value that may be cut never gives a number that may be incomplete.
+ * Numbers are decimal. A value that may be cut never gives a number that may be incomplete,
+ * other than the MUTEX count after `#`.
  */
 object BlockedParser {
     private val NUMBER = Regex("""\d+""")
