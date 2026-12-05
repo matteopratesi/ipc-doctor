@@ -11,8 +11,8 @@ Real `pidin` output from QNX OS 8.0, x86_64, QEMU image built with `mkqnximage`,
 
 - `EXPECTED.md`: verdict, cycle and victims.
 - One sample per directory. Each file comes from a separate `pidin` run: the `pidin` pid differs between files. In `baseline-idle` the `sshd-session` and `sh` pids differ too.
-- Reduced with `scripts/reduce_capture.py`: header and whole process blocks, bytes unchanged. Kept: `procnto-smp-instr`, `pidin`, the demo processes.
-- `baseline-idle`: idle system, no demos, system processes chosen with `--keep` for edge cases. No `threads-v.txt`.
+- Captured with `scripts/capture.sh`, reduced with `scripts/reduce_capture.py`: header and whole process blocks, bytes unchanged. Kept: `procnto-smp-instr`, `pidin`, the demo processes, the processes a demo thread waits on and those that wait on a demo process.
+- `baseline-idle`: idle system, no demos, no `threads-v.txt`. Reduced with `--keep` for each of `procnto-smp-instr`, `pidin`, `devc-ser8250`, `ksh`, `random`, `pipe`, `io-sock`, `dhcpcd`, `sshd`, `sshd-session`, `sh`, to cover edge cases.
 
 ## threads.txt
 
