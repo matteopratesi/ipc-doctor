@@ -55,7 +55,7 @@ For a thread `t` in a blocking wait the first rule that applies gives either a r
 - Rule 11: `pidin` does not say which thread of the server has the request. If one of them is not blocked, the wait can end.
 - Rule 13 with REPLY: a deferred reply, or a server at work, as config-srv in `slow-chain`.
 - Rule 13 with SEND: no thread receives, but no thread of the server is blocked. Not a deadlock for the model. The report adds a warning: `<client> <pid> thread <tid>: SEND on <server> <pid>, channel <chid>: no thread receives on it`, the channel only if known.
-- A thread in RECEIVE waits for a new message. It can end a SEND, not a REPLY.
+- A thread in RECEIVE waits for a new message. For the model it can end a SEND, not a REPLY: a deferred reply is a limit (section 7).
 - A wait with `R` is open, as `resolver-live`, if a thread of `R` is not blocked (section 4).
 
 The channel of a SEND, for rule 10:
@@ -126,8 +126,8 @@ Cycle 1, in 1 sample:
 Blocked behind it:
   demo-client 6541336 thread 1 "main": REPLY on audio-srv 6508566, channel 1 (SendQ 1, ReceiveQ 0, ReplyQ 1)
 Why:
-  audio-srv thread 1 waits for a reply from config-srv. Every thread of config-srv that could send it is blocked: thread 1 (SEND).
-  config-srv thread 1 sends to audio-srv and no thread of audio-srv receives. Every other thread of audio-srv is blocked: thread 1 (REPLY).
+  audio-srv thread 1 waits for a reply from config-srv. Threads of config-srv in SEND, REPLY, MUTEX or JOIN: thread 1 (SEND).
+  config-srv thread 1 sends to audio-srv on channel 1, and no thread of audio-srv is in RECEIVE on it. Threads of audio-srv in SEND, REPLY, MUTEX or JOIN: thread 1 (REPLY).
   These threads stay blocked until one of the processes is stopped.
 ```
 
@@ -152,7 +152,7 @@ Why:
 
 ### mixed-deadlock
 
-audio-srv thread 3 holds the mutex and waits for a reply from config-srv. config-srv waits for a reply from audio-srv, whose thread 1 got its message and waits for the mutex. audio-srv thread 2 is in RECEIVE: it could take a new message, but it cannot send the reply that config-srv waits for. demo-client waits for audio-srv. Exit status 1.
+audio-srv thread 3 holds the mutex and waits for a reply from config-srv. config-srv waits for a reply from audio-srv, whose thread 1 got its message and waits for the mutex. audio-srv thread 2 is in RECEIVE: it could take a new message, and for the model it cannot send the reply that config-srv waits for. The model does not follow it, so the last line points to the limits. demo-client waits for audio-srv. Exit status 1.
 
 ```console
 $ build/install/ipcdoctor/bin/ipcdoctor check --from testdata/pidin/mixed-deadlock
@@ -166,16 +166,16 @@ Blocked behind it:
   demo-client 7483416 thread 1 "main": REPLY on audio-srv 7450646, channel 1 (SendQ 0, ReceiveQ 1, ReplyQ 2)
 Why:
   audio-srv thread 1 waits for mutex 0x330b4be008, held by thread 3 (REPLY).
-  audio-srv thread 3 waits for a reply from config-srv. Every thread of config-srv that could send it is blocked: thread 1 (REPLY).
-  config-srv thread 1 waits for a reply from audio-srv. Every thread of audio-srv that could send it is blocked: thread 1 (MUTEX), thread 3 (REPLY).
-  These threads stay blocked until one of the processes is stopped.
+  audio-srv thread 3 waits for a reply from config-srv. Threads of config-srv in SEND, REPLY, MUTEX or JOIN: thread 1 (REPLY).
+  config-srv thread 1 waits for a reply from audio-srv. Threads of audio-srv in SEND, REPLY, MUTEX or JOIN: thread 1 (MUTEX), thread 3 (REPLY). Threads of audio-srv in other states: thread 2 (RECEIVE).
+  Threads in other states are not followed and may still end a wait: see the limits in docs/MODEL.md.
 ```
 
 ## 7. Limits
 
 - `pidin` is not atomic: the three commands, and the processes within each command, are read at different moments. Cycles are confirmed over samples for this reason. A cycle that forms and ends between two samples is not seen.
 - SEM, CONDVAR, RWLOCK, BARRIER and the like are not followed: a deadlock that goes through them is not found.
-- Rule 11: if two servers call each other and each one has a thread blocked on the other, the model reports a cycle even when a third thread is still working on one of the requests, in NANOSLEEP or CONDVAR. Such a call breaks the send hierarchy and may still end by itself. The same holds for two deferred replies that wait for each other. Two tests of the analysis assert both results.
+- Rule 11: if two servers call each other and each one has a thread blocked on the other, the model reports a cycle even when a third thread is still working on one of the requests, in NANOSLEEP or CONDVAR. Such a call breaks the send hierarchy and may still end by itself. The same holds for two deferred replies that wait for each other. Two tests of the analysis assert both results. The text names the threads of the server out of the blocking waits, and its last line then points here.
 - A victim is likely, not certain: its request could be in the hands of a thread that is not blocked.
 - A server with a RUNNING or READY thread makes every wait on it open: a cycle whose threads keep running, a livelock, is not seen.
 - Without `-v`, that is only with saved captures, the channel of a SEND comes from the queues of the server.

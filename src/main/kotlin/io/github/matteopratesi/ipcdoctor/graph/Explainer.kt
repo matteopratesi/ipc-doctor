@@ -4,16 +4,27 @@ package io.github.matteopratesi.ipcdoctor.graph
 import io.github.matteopratesi.ipcdoctor.model.ThreadState
 import io.github.matteopratesi.ipcdoctor.model.Wait
 import io.github.matteopratesi.ipcdoctor.pidin.PidinText
+import java.util.IdentityHashMap
 
 /**
- * Why the threads of a cycle cannot go on: one line per thread, then a closing line. Names
- * from the target pass through [PidinText.printable]. The work for a line does not grow with
- * the number of threads it names.
+ * Why the threads of a cycle cannot go on, for the model: one line per thread, then a closing
+ * line. A server with threads out of the blocking waits is the limit of rule 11: the closing line
+ * then points to docs/MODEL.md. Names from the target pass through [PidinText.printable]. The
+ * work for a line does not grow with the number of threads or channels it names.
  */
 internal class Why(private val graph: WaitGraph) {
+    // Text kept for each server, and for each set of channels.
+    private val othersText = HashMap<Int, String>()
+    private val channelsText = IdentityHashMap<Set<Int>, String>()
+
     fun lines(cycle: IntArray): List<String> {
         val processes = cycle.map { graph.nodes[it].process }.distinct().size
+        val limit = cycle.any { node ->
+            (graph.outcomes[node] as? Outcome.ToProcess)?.let { others(it.process) } != null
+        }
         val closing = when {
+            limit -> "Threads in other states are not followed and may still end a wait: " +
+                "see the limits in docs/MODEL.md."
             cycle.size == 1 -> "This thread stays blocked until its process is stopped."
             processes == 1 -> "These threads stay blocked until the process is stopped."
             else -> "These threads stay blocked until one of the processes is stopped."
@@ -47,17 +58,28 @@ internal class Why(private val graph: WaitGraph) {
         }
     }
 
+    // Rule 11: the threads of the server in a blocking wait, then those out of them.
     private fun toProcess(node: Int, who: String, server: Int): String {
+        val n = graph.nodes[node]
         val s = name(server)
-        val list = blocked(node, server)
-        return if (graph.nodes[node].thread.state == ThreadState.REPLY) {
-            "$who waits for a reply from $s. Every thread of $s that could send it is blocked: $list."
+        val wait = if (n.thread.state == ThreadState.REPLY) {
+            "$who waits for a reply from $s."
         } else {
-            "$who sends to $s and no thread of $s receives. Every other thread of $s is blocked: $list."
+            // Rule 10 did not apply: no thread of the server is in RECEIVE on the channel.
+            val chids = (n.thread.wait as? Wait.OnProcess)?.let { graph.channels.sendChannels(n.process, server, it) }
+            val on = when {
+                chids == null -> ""
+                chids.size == 1 -> " on it"
+                else -> " on them"
+            }
+            "$who sends to $s${chids?.let(::channels).orEmpty()}, and no thread of $s is in RECEIVE$on."
         }
+        val threads = if (n.process == server) "Other threads" else "Threads"
+        val others = others(server)?.let { " Threads of $s in other states: $it." }.orEmpty()
+        return "$wait $threads of $s in SEND, REPLY, MUTEX or JOIN: ${blocked(node, server)}.$others"
     }
 
-    // The threads of [server] in a blocking wait, [node] left out: the first few, then a count.
+    // The threads of [server] in a blocking wait, [node] left out.
     private fun blocked(node: Int, server: Int): String {
         val members = graph.members
         val total = members.size(server) - if (graph.nodes[node].process == server) 1 else 0
@@ -65,8 +87,35 @@ internal class Why(private val graph: WaitGraph) {
         var i = 0
         while (shown.size < MAX_LISTED && i < members.size(server)) {
             val member = members[server, i++]
-            if (member != node) shown += "thread ${graph.nodes[member].tid} (${graph.nodes[member].thread.state})"
+            if (member != node) shown += thread(member)
         }
+        return listed(shown, total)
+    }
+
+    // The threads of [server] out of the blocking waits, or null without any.
+    private fun others(server: Int): String? {
+        val total = graph.threadCount(server) - graph.members.size(server)
+        if (total == 0) return null
+        return othersText.getOrPut(server) {
+            val shown = graph.threadsOf(server).asSequence().filter { !graph.nodes[it].hard }.take(MAX_LISTED)
+            listed(shown.map(::thread).toList(), total)
+        }
+    }
+
+    // The channels that a SEND may be on.
+    private fun channels(chids: Set<Int>): String = if (chids.size == 1) {
+        " on channel ${chids.single()}"
+    } else {
+        channelsText.getOrPut(chids) {
+            val sorted = chids.sorted()
+            " on one of channels " + listed(sorted.take(MAX_LISTED).map { "$it" }, sorted.size)
+        }
+    }
+
+    private fun thread(node: Int): String = "thread ${graph.nodes[node].tid} (${graph.nodes[node].thread.state})"
+
+    // The first few, then a count.
+    private fun listed(shown: List<String>, total: Int): String {
         val more = total - shown.size
         return shown.joinToString(", ") + if (more > 0) " and $more more" else ""
     }

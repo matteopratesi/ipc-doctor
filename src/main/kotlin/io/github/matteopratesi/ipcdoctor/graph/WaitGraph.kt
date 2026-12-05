@@ -120,6 +120,11 @@ class WaitGraph private constructor(private val index: ThreadIndex) {
 
     fun node(pid: Int, tid: Int): Int? = index.node(pid, tid)
 
+    /** The nodes of [process]. */
+    fun threadsOf(process: Int): IntRange = index.nodesOf(process)
+
+    fun threadCount(process: Int): Int = index.threadCount(process)
+
     companion object {
         fun of(snapshot: Snapshot): WaitGraph = WaitGraph(ThreadIndex(snapshot))
     }
@@ -312,6 +317,13 @@ class ChannelCandidates internal constructor(private val index: ThreadIndex) {
             else -> ready.getOrPut(ThreadIndex.key(client, server)) { readyOnCandidates(client, server) }
         }
     }
+
+    /**
+     * The channels that a SEND from a thread of [client] may be on: the one in [wait], or the
+     * candidates. Null when not known: every thread in RECEIVE is then on it.
+     */
+    fun sendChannels(client: Int, server: Int, wait: Wait.OnProcess): Set<Int>? =
+        wait.chid?.let { setOf(it) } ?: candidates(client, server, send = true)
 
     /** The channel of a SEND or a REPLY from a thread of [client]: the one in [wait], or the only candidate. */
     fun chid(client: Int, server: Int, wait: Wait.OnProcess): Int? =

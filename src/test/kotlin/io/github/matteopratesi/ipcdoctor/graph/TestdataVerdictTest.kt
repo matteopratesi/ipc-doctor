@@ -63,9 +63,9 @@ class TestdataVerdictTest {
             assertEquals(
                 listOf(
                     "audio-srv thread 1 waits for a reply from config-srv. " +
-                        "Every thread of config-srv that could send it is blocked: thread 1 (SEND).",
-                    "config-srv thread 1 sends to audio-srv and no thread of audio-srv receives. " +
-                        "Every other thread of audio-srv is blocked: thread 1 (REPLY).",
+                        "Threads of config-srv in SEND, REPLY, MUTEX or JOIN: thread 1 (SEND).",
+                    "config-srv thread 1 sends to audio-srv on channel 1, and no thread of audio-srv is in RECEIVE " +
+                        "on it. Threads of audio-srv in SEND, REPLY, MUTEX or JOIN: thread 1 (REPLY).",
                     "These threads stay blocked until one of the processes is stopped.",
                 ),
                 analysis.cycles.single().explanation,

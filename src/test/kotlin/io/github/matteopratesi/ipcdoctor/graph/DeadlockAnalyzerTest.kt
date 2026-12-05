@@ -491,6 +491,7 @@ class DeadlockAnalyzerTest {
             process(20, "q", reply(1, 10), receive(2, 1)),
         )
         assertEquals(listOf(listOf("10/1", "20/1")), analysis.cycleIds())
+        assertEquals(LIMIT, analysis.cycles.single().explanation.last())
     }
 
     @Test
@@ -499,11 +500,76 @@ class DeadlockAnalyzerTest {
         assertEquals(listOf(listOf("10/2", "20/1")), analysis.cycleIds())
         assertEquals(
             listOf(
-                "p thread 2 waits for a reply from q. " +
-                    "Every thread of q that could send it is blocked: thread 1 (REPLY).",
-                "q thread 1 waits for a reply from p. " +
-                    "Every thread of p that could send it is blocked: thread 2 (REPLY).",
-                "These threads stay blocked until one of the processes is stopped.",
+                "p thread 2 waits for a reply from q. Threads of q in SEND, REPLY, MUTEX or JOIN: thread 1 (REPLY).",
+                "q thread 1 waits for a reply from p. Threads of p in SEND, REPLY, MUTEX or JOIN: thread 2 (REPLY). " +
+                    "Threads of p in other states: thread 1 (NANOSLEEP).",
+                LIMIT,
+            ),
+            analysis.cycles.single().explanation,
+        )
+    }
+
+    @Test
+    fun whyNamesTheThreadsOutOfTheBlockingWaits() {
+        val reply = "audio thread 1 waits for a reply from config. " +
+            "Threads of config in SEND, REPLY, MUTEX or JOIN: thread 1 (SEND)."
+        val send = "config thread 1 sends to audio on channel 1, and no thread of audio is in RECEIVE on it. " +
+            "Threads of audio in SEND, REPLY, MUTEX or JOIN: thread 1 (REPLY)."
+        // A worker of the server that the SEND goes to, or a thread in RECEIVE on another channel.
+        for (thread in listOf(other(2, "NANOSLEEP"), receive(2, 2))) {
+            val analysis = analyze(
+                process(10, "audio", reply(1, 20, chid = 1), thread),
+                process(20, "config", send(1, 10, chid = 1)),
+            )
+            val others = "Threads of audio in other states: thread 2 (${thread.state})."
+            assertEquals(listOf(reply, "$send $others", LIMIT), analysis.cycles.single().explanation)
+        }
+        // A worker of the server that the REPLY waits for.
+        val analysis = analyze(
+            process(10, "audio", reply(1, 20, chid = 1)),
+            process(20, "config", send(1, 10, chid = 1), other(2, "CONDVAR")),
+        )
+        assertEquals(
+            listOf("$reply Threads of config in other states: thread 2 (CONDVAR).", send, LIMIT),
+            analysis.cycles.single().explanation,
+        )
+    }
+
+    @Test
+    fun whyNamesTheChannelsOfASend() {
+        val server = process(20, "s", mutex(1, 10, 1))
+        val channels = listOf(1, 2, 3, 4, 5, 6, 7).map { channel(it, sendQ = 1) } + channel(8)
+        val cases = listOf(
+            // Without -v and without pidin channels.
+            server to "a thread 1 sends to s, and no thread of s is in RECEIVE.",
+            server.copy(channels = listOf(channel(3, sendQ = 1), channel(4))) to
+                "a thread 1 sends to s on channel 3, and no thread of s is in RECEIVE on it.",
+            server.copy(channels = channels) to
+                "a thread 1 sends to s on one of channels 1, 2, 3, 4, 5 and 2 more, " +
+                "and no thread of s is in RECEIVE on them.",
+        )
+        for ((s, line) in cases) {
+            val analysis = analyze(process(10, "a", send(1, 20)), s)
+            assertEquals(
+                listOf(
+                    "$line Threads of s in SEND, REPLY, MUTEX or JOIN: thread 1 (MUTEX).",
+                    "s thread 1 waits for mutex 0x1000, held by thread 1 of a (SEND).",
+                    "These threads stay blocked until one of the processes is stopped.",
+                ),
+                analysis.cycles.single().explanation,
+            )
+        }
+    }
+
+    @Test
+    fun whyOfASendToItsOwnProcess() {
+        val analysis = analyze(process(10, "a", send(1, 10, chid = 1), mutex(2, 10, 1)))
+        assertEquals(
+            listOf(
+                "a thread 1 sends to a on channel 1, and no thread of a is in RECEIVE on it. " +
+                    "Other threads of a in SEND, REPLY, MUTEX or JOIN: thread 2 (MUTEX).",
+                "a thread 2 waits for mutex 0x1000, held by thread 1 (SEND).",
+                "These threads stay blocked until the process is stopped.",
             ),
             analysis.cycles.single().explanation,
         )
@@ -608,7 +674,7 @@ class DeadlockAnalyzerTest {
         assertEquals(waiters + 1, cycle.threads.size)
         assertEquals(waiters, cycle.victims.size)
         assertEquals(
-            "owner thread 1 waits for a reply from server. Every thread of server that could send it is blocked: " +
+            "owner thread 1 waits for a reply from server. Threads of server in SEND, REPLY, MUTEX or JOIN: " +
                 "thread 1 (MUTEX), thread 2 (MUTEX), thread 3 (MUTEX), thread 4 (MUTEX), thread 5 (MUTEX) " +
                 "and ${waiters - 5} more.",
             cycle.explanation.last { it.startsWith("owner") },
@@ -655,4 +721,9 @@ class DeadlockAnalyzerTest {
     private fun to(graph: WaitGraph, pid: Int, tid: Int) = Outcome.ToThread(graph.node(pid, tid) ?: -1)
 
     private fun open(reason: OpenReason) = Outcome.Open(reason)
+
+    private companion object {
+        const val LIMIT = "Threads in other states are not followed and may still end a wait: " +
+            "see the limits in docs/MODEL.md."
+    }
 }

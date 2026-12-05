@@ -23,7 +23,7 @@ The `check` command of the host tool:
 
 1. Runs `pidin` on the target over SSH: threads, channels, file descriptors. Nothing is installed on the target.
 2. Adds an edge for each blocking wait. SEND and REPLY point to the server process, MUTEX to the owner thread, JOIN to the joined thread.
-3. Removes the waits that a live thread can still end, such as a SEND to a server with a thread in RECEIVE, and repeats until nothing changes. What is left can only end if a process is killed.
+3. Removes the waits that a live thread can still end, such as a SEND to a server with a thread in RECEIVE, and repeats until nothing changes. What is left are threads that, for the model, wait only for blocked threads.
 4. Does this for each sample, two by default, and reports each cycle seen in all of them, with the threads that wait behind it.
 
 The model and its limits: [`docs/MODEL.md`](docs/MODEL.md).
@@ -159,10 +159,12 @@ Cycle 1, in 1 sample:
 Blocked behind it:
   demo-client 6541336 thread 1 "main": REPLY on audio-srv 6508566, channel 1 (SendQ 1, ReceiveQ 0, ReplyQ 1)
 Why:
-  audio-srv thread 1 waits for a reply from config-srv. Every thread of config-srv that could send it is blocked: thread 1 (SEND).
-  config-srv thread 1 sends to audio-srv and no thread of audio-srv receives. Every other thread of audio-srv is blocked: thread 1 (REPLY).
+  audio-srv thread 1 waits for a reply from config-srv. Threads of config-srv in SEND, REPLY, MUTEX or JOIN: thread 1 (SEND).
+  config-srv thread 1 sends to audio-srv on channel 1, and no thread of audio-srv is in RECEIVE on it. Threads of audio-srv in SEND, REPLY, MUTEX or JOIN: thread 1 (REPLY).
   These threads stay blocked until one of the processes is stopped.
 ```
+
+If a server of a cycle has threads out of the blocking waits, "Why" names them, and its last line points to the limits of the model instead.
 
 Without a confirmed cycle the text starts with `OK: no deadlock in <n> sample(s)` and lists the blocking waits, each with the reason it is open. Each list shows at most 20 threads, then a count; the JSON report has them all. Names from the target are printed with `?` for each character outside printable ASCII.
 

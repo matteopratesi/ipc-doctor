@@ -76,9 +76,9 @@ class ReportTest {
                 "(SendQ 1, ReceiveQ 0, ReplyQ 1)",
             "Why:",
             "  audio-srv thread 1 waits for a reply from config-srv. " +
-                "Every thread of config-srv that could send it is blocked: thread 1 (SEND).",
-            "  config-srv thread 1 sends to audio-srv and no thread of audio-srv receives. " +
-                "Every other thread of audio-srv is blocked: thread 1 (REPLY).",
+                "Threads of config-srv in SEND, REPLY, MUTEX or JOIN: thread 1 (SEND).",
+            "  config-srv thread 1 sends to audio-srv on channel 1, and no thread of audio-srv is in RECEIVE on it. " +
+                "Threads of audio-srv in SEND, REPLY, MUTEX or JOIN: thread 1 (REPLY).",
             "  These threads stay blocked until one of the processes is stopped.",
         )
         for (verbose in listOf(true, false)) {
@@ -151,7 +151,7 @@ class ReportTest {
         val server = process(20, "server", *Array(8) { mutex(it + 1, 30, 1) })
         val cycle = report(snapshot(process(30, "owner", reply(1, 20)), server)).deadlocks.single()
         assertEquals(
-            "owner thread 1 waits for a reply from server. Every thread of server that could send it is blocked: " +
+            "owner thread 1 waits for a reply from server. Threads of server in SEND, REPLY, MUTEX or JOIN: " +
                 "thread 1 (MUTEX), thread 2 (MUTEX), thread 3 (MUTEX), thread 4 (MUTEX), thread 5 (MUTEX) and 3 more.",
             cycle.explanation.first { it.startsWith("owner") },
         )

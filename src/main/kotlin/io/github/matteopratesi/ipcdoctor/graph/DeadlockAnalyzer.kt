@@ -24,7 +24,7 @@ data class Analysis(
 )
 
 /**
- * Threads that wait for each other: none can go on until a process is stopped.
+ * Threads that wait for each other: for the model, none can go on. docs/MODEL.md has its limits.
  *
  * @property threads by pid and tid.
  * @property victims blocked threads that wait, directly or not, for this cycle and for no nearer one.
