@@ -14,9 +14,11 @@ out=$raw/$1
 mkdir -p "$raw"
 work=$(mktemp -d "$raw/.$1.XXXXXX")
 cleanup() {
-  # Put the previous capture back if the swap below was interrupted.
-  if [[ -e $work/old && ! -e $out && ! -L $out ]]; then
-    mv -T -- "$work/old" "$out" || :
+  # Put the previous capture back if the swap below was interrupted. If that
+  # fails too, keep the work directory: it holds the only copy.
+  if [[ -e $work/old && ! -e $out && ! -L $out ]] && ! mv -T -- "$work/old" "$out"; then
+    echo "${0##*/}: previous capture left in $work/old" >&2
+    return
   fi
   rm -rf -- "$work"
 }
