@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: Apache-2.0
+package io.github.matteopratesi.ipcdoctor.cli
+
+import com.github.ajalt.clikt.core.Context
+import com.github.ajalt.clikt.core.CoreCliktCommand
+import com.github.ajalt.clikt.core.ProgramResult
+import com.github.ajalt.clikt.core.UsageError
+import com.github.ajalt.clikt.parameters.options.convert
+import com.github.ajalt.clikt.parameters.options.default
+import com.github.ajalt.clikt.parameters.options.NullableOption
+import com.github.ajalt.clikt.parameters.options.multiple
+import com.github.ajalt.clikt.parameters.options.option
+import com.github.ajalt.clikt.parameters.types.choice
+import io.github.matteopratesi.ipcdoctor.collect.CaptureDirSource
+import io.github.matteopratesi.ipcdoctor.collect.runCheck
+import io.github.matteopratesi.ipcdoctor.graph.Explainer
+import io.github.matteopratesi.ipcdoctor.graph.Report
+import io.github.matteopratesi.ipcdoctor.graph.Verdict
+import io.github.matteopratesi.ipcdoctor.graph.reportJson
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.json.encodeToStream
+import java.io.OutputStream
+import java.io.PrintStream
+import java.nio.file.InvalidPathException
+import java.nio.file.Path
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
+
+/** `ipcdoctor check`: looks for deadlocks in saved captures. Prints only to [out] and through echo. */
+internal class CheckCommand(private val out: PrintStream, private val host: Host) : CoreCliktCommand(name = "check") {
+    private val from: List<Path> by option(
+        "--from",
+        metavar = "<dir>",
+        help = "Capture directory, one per sample, at most $MAX_DIRS. A cycle must be in all of them.",
+    ).path().multiple()
+
+    private val format: String by option("--format", help = "Output format").choice(TEXT, JSON).default(TEXT)
+
+    private val reportFile: Path? by option(
+        "--report",
+        metavar = "<file>",
+        help = "Also write the JSON report to this file, in an existing directory",
+    ).path()
+
+    override fun help(context: Context): String = "Looks for deadlocks in saved captures."
+
+    override fun run() {
+        when {
+            from.isEmpty() -> throw UsageError("give --from <dir>")
+            from.size > MAX_DIRS -> throw UsageError("at most $MAX_DIRS directories with --from")
+        }
+        val gate = ShutdownGate()
+        host.onShutdown(gate::close)
+        val report = runCheck(CaptureDirSource(from), from.size, 0) {}
+        throw ProgramResult(gate.write { output(report) } ?: EXIT_ERROR)
+    }
+
+    // Standard output first, then the report file. The exit status, or EXIT_ERROR if a write failed.
+    private fun output(report: Report): Int {
+        for (warning in report.warnings) echo("$PROGRAM: warning: $warning", err = true)
+        report.error?.let { echo("$PROGRAM: $it", err = true) }
+        when {
+            format == JSON -> json(out, report)
+            report.verdict != Verdict.ERROR -> out.print(Explainer.text(report))
+        }
+        out.flush()
+        val failure = reportFile?.let { file ->
+            ReportFile.write(file) { json(it, report) }?.also { echo("$PROGRAM: $file: $it", err = true) }
+        }
+        return when {
+            failure != null || report.verdict == Verdict.ERROR -> EXIT_ERROR
+            report.verdict == Verdict.DEADLOCK -> EXIT_DEADLOCK
+            else -> EXIT_OK
+        }
+    }
+
+    // Written while it is encoded: the text of a large report is never held in memory.
+    @OptIn(ExperimentalSerializationApi::class)
+    private fun json(stream: OutputStream, report: Report) {
+        reportJson.encodeToStream(Report.serializer(), report, stream)
+        stream.write('\n'.code)
+    }
+
+    private companion object {
+        const val TEXT = "text"
+        const val JSON = "json"
+        const val MAX_DIRS = 100
+    }
+}
+
+private fun NullableOption<String, String>.path(): NullableOption<Path, Path> = convert { value ->
+    if (value.isEmpty()) fail("empty path")
+    try {
+        Path.of(value)
+    } catch (e: InvalidPathException) {
+        fail("invalid path: ${e.reason}")
+    }
+}
+
+/**
+ * Keeps the output from being written once the JVM shuts down, on Ctrl-C for example: [close],
+ * called from the shutdown hook, waits a little for a write in progress, then none starts.
+ */
+internal class ShutdownGate {
+    private val lock = ReentrantLock()
+
+    @Volatile
+    private var closed = false
+
+    /** Runs [block] unless the JVM is shutting down. Null if it did not run. */
+    fun <T> write(block: () -> T): T? = lock.withLock { if (closed) null else block() }
+
+    /** Never throws. */
+    fun close() {
+        closed = true
+        try {
+            if (lock.tryLock(WAIT_SECONDS, TimeUnit.SECONDS)) lock.unlock()
+        } catch (ignored: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+    }
+
+    private companion object {
+        const val WAIT_SECONDS = 2L
+    }
+}

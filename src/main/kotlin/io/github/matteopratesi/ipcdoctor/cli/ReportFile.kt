@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: Apache-2.0
+package io.github.matteopratesi.ipcdoctor.cli
+
+import java.io.IOException
+import java.io.OutputStream
+import java.nio.channels.Channels
+import java.nio.channels.FileChannel
+import java.nio.file.AccessDeniedException
+import java.nio.file.FileSystemException
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.NoSuchFileException
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
+import java.nio.file.attribute.BasicFileAttributes
+import java.security.SecureRandom
+import java.util.HexFormat
+
+/**
+ * The report file, written to a temporary file in the same directory and renamed over it: a
+ * reader sees the old file or the new one, never half of one. A symbolic link, a directory, a
+ * FIFO or a device at the path is neither written nor replaced. The directory is never created.
+ */
+internal object ReportFile {
+    private val random = SecureRandom()
+
+    /** Writes to [file] what [content] writes. Returns null, or why the file was not written. */
+    fun write(file: Path, content: (OutputStream) -> Unit): String? {
+        val dir = file.toAbsolutePath().parent
+        return when {
+            dir == null || !Files.isDirectory(dir) -> "no such directory"
+            else -> refusal(file) ?: replace(file, dir, content)
+        }
+    }
+
+    // Why the path cannot be replaced: what is there, if it is not a regular file.
+    private fun refusal(file: Path): String? = try {
+        val attributes = Files.readAttributes(file, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+        when {
+            attributes.isSymbolicLink -> "is a symbolic link"
+            attributes.isDirectory -> "is a directory"
+            attributes.isRegularFile -> null
+            else -> "is ${special(file)}"
+        }
+    } catch (ignored: NoSuchFileException) {
+        null
+    } catch (e: IOException) {
+        reason(e)
+    }
+
+    // A FIFO, a device or a socket, from the file type bits of the Unix mode.
+    private fun special(file: Path): String {
+        val mode = try {
+            Files.getAttribute(file, "unix:mode", LinkOption.NOFOLLOW_LINKS) as? Int
+        } catch (ignored: IOException) {
+            null
+        } catch (ignored: UnsupportedOperationException) {
+            null
+        }
+        return when (mode?.and(S_IFMT)) {
+            S_IFIFO -> "a FIFO"
+            S_IFCHR, S_IFBLK -> "a device"
+            S_IFSOCK -> "a socket"
+            else -> "not a regular file"
+        }
+    }
+
+    private fun replace(file: Path, dir: Path, content: (OutputStream) -> Unit): String? {
+        val temporary = dir.resolve(".${file.fileName}.${HexFormat.of().toHexDigits(random.nextLong())}.tmp")
+        return try {
+            FileChannel.open(temporary, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE).use { channel ->
+                Channels.newOutputStream(channel).buffered().use { out ->
+                    content(out)
+                    out.flush()
+                    channel.force(true)
+                }
+            }
+            Files.move(temporary, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            null
+        } catch (e: IOException) {
+            reason(e)
+        } finally {
+            try {
+                Files.deleteIfExists(temporary)
+            } catch (ignored: IOException) {
+                // Nothing more can be done: the name is random and starts with a dot.
+            }
+        }
+    }
+
+    private fun reason(e: IOException): String = when (e) {
+        is AccessDeniedException -> "permission denied"
+        is FileSystemException -> e.reason ?: "cannot be written"
+        else -> e.message ?: "cannot be written"
+    }
+
+    private const val S_IFMT = 0xF000
+    private const val S_IFIFO = 0x1000
+    private const val S_IFCHR = 0x2000
+    private const val S_IFBLK = 0x6000
+    private const val S_IFSOCK = 0xC000
+}
