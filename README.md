@@ -14,18 +14,19 @@ Work in progress for the QNX Global Hackathon 2026.
 | `scripts/`: build, deploy, run and capture the scenarios | Done |
 | `testdata/pidin/`: real `pidin` captures with expected results | Done |
 | Host tool: `pidin` parser and `snapshot` command | Done |
-| Host tool: wait-for graph, `check` command, web view | Not started |
+| Host tool: wait-for graph, `check` command, collection over SSH | Done |
+| Host tool: web view | Not started |
 
 ## How it works
 
-Planned design for the host tool:
+The `check` command of the host tool:
 
-1. Run `pidin` on the target over SSH: threads, channels, file descriptors. Nothing is installed on the target.
-2. Add an edge for each blocking wait. SEND and REPLY point to the server process, MUTEX to the owner thread, JOIN to the joined thread.
-3. Remove the waits that a live thread can still end, such as a server thread in RECEIVE, and repeat until nothing changes. What is left can only end if a process is killed.
-4. Report each cycle seen in two consecutive samples, with the threads that wait on it.
+1. Runs `pidin` on the target over SSH: threads, channels, file descriptors. Nothing is installed on the target.
+2. Adds an edge for each blocking wait. SEND and REPLY point to the server process, MUTEX to the owner thread, JOIN to the joined thread.
+3. Removes the waits that a live thread can still end, such as a SEND to a server with a thread in RECEIVE, and repeats until nothing changes. What is left can only end if a process is killed.
+4. Does this for each sample, two by default, and reports each cycle seen in all of them, with the threads that wait behind it.
 
-Done so far: the `snapshot` command reads a saved capture and prints it as one JSON document. The wait-for graph and the collection over SSH are not written yet.
+The model and its limits: [`docs/MODEL.md`](docs/MODEL.md).
 
 ## Requirements
 
@@ -33,6 +34,7 @@ Done so far: the `snapshot` command reads a saved capture and prints it as one J
 - JDK 21 or later to build the host tool. A JRE 21 or later is enough to run it. The tool alone needs neither the QNX SDP nor a target.
 - QNX SDP 8.0 for `qcc` (gcc 12.2.0), in `~/qnx800` or at the path in `QNX_ENV`.
 - A QNX OS 8.0 x86_64 target with root SSH access. Tested on a QEMU image built with `mkqnximage --type=qemu --arch=x86_64 --ssh-ident=<public key>`.
+- For `check` on a target: `pidin`, `timeout` and a POSIX shell as the login shell on the target. The image built by `mkqnximage` has them.
 
 ## Quick start
 
@@ -46,6 +48,13 @@ build/install/ipcdoctor/bin/ipcdoctor snapshot --from testdata/pidin/msg-deadloc
 ```
 
 `./gw` runs the Gradle wrapper with its cache in `.gradle-home/`. `./gradlew` works the same and uses `~/.gradle`.
+
+Look for a deadlock in a capture: `msg-deadlock` has one, `slow-chain` does not.
+
+```bash
+build/install/ipcdoctor/bin/ipcdoctor check --from testdata/pidin/msg-deadlock; echo "exit=$?"
+build/install/ipcdoctor/bin/ipcdoctor check --from testdata/pidin/slow-chain
+```
 
 The scripts reach the target through `IPCD_SSH`, an executable that runs its only argument as a shell command on the target. Replace `root@qnx-target` with your target, and add `-p` or `-i` if needed:
 
@@ -65,6 +74,15 @@ Build the demo programs, copy them to the target and start a deadlock:
 ./scripts/deploy-demo.sh              # copies the programs to /tmp/ipcd on the target
 ./scripts/scenario.sh msg-deadlock    # starts the scenario, waits for the deadlock
 ./scripts/capture.sh msg-deadlock     # pidin output in captures/raw/msg-deadlock/
+./scripts/scenario.sh stop
+```
+
+Check the target while a scenario runs, through `IPCD_SSH` or through `ssh`:
+
+```bash
+./scripts/scenario.sh msg-deadlock
+build/install/ipcdoctor/bin/ipcdoctor check --ssh-command "$IPCD_SSH"
+build/install/ipcdoctor/bin/ipcdoctor check root@qnx-target
 ./scripts/scenario.sh stop
 ```
 
@@ -101,6 +119,119 @@ Without a readable thread list nothing is printed on standard output. A missing 
 
 Exit status: 0 the JSON was printed, with or without warnings, or the help asked for with `--help`; 2 any error, such as a usage error, no readable thread list, a failed write to standard output, or no memory left. 1 is reserved for the `check` command: deadlock found.
 
+## Check
+
+```text
+ipcdoctor check --from <dir> [--from <dir>]... [--format text|json] [--report <file>]
+ipcdoctor check [-p <port>] [-i <file>] [-o <option>]... <destination> [<sample options>] [--format text|json] [--report <file>]
+ipcdoctor check --ssh-command <executable> [<sample options>] [--format text|json] [--report <file>]
+```
+
+One source for each run: capture directories, a destination for `ssh`, or an executable.
+
+| Option | Meaning |
+|---|---|
+| `--from <dir>` | A capture directory, as written by `scripts/capture.sh`. Each one is a sample, in the order given. At most 100 |
+| `<destination>` | The target for `ssh`, as `[user@]host`. It cannot start with `-` |
+| `-p <port>`, `-i <file>`, `-o <option>` | Port, identity file and options for `ssh`. `-o` can be repeated |
+| `--ssh-command <executable>` | Instead of `ssh`: an executable that runs its only argument as a shell command on the target, as `IPCD_SSH` does |
+| `--samples <n>` | Samples to take, 1 to 100. Default 2 |
+| `--interval-ms <n>` | Milliseconds between two samples, 0 to 60000. Default 1000 |
+| `--timeout <n>` | Seconds allowed for one sample, 5 to 600. Default 30 |
+| `--no-fds` | Do not run `pidin fds` |
+| `--format text\|json` | Output format. Default `text` |
+| `--report <file>` | Also write the JSON report to this file |
+
+The sample options are `--samples`, `--interval-ms`, `--timeout` and `--no-fds`: they do not go with `--from`. `-p`, `-i` and `-o` go only with a destination.
+
+Each sample runs one shell command on the target: `pidin -v -F "%a %b %N %h %J %B"`, `pidin channels` and `pidin fds`, each under `timeout`, between marker lines. Nothing is written on the target. A sample fails if the thread list cannot be read; a failed `pidin channels` or `pidin fds` only leaves a warning. The command and its limits: [`docs/MODEL.md`](docs/MODEL.md#8-collection).
+
+A cycle is a deadlock only if its threads are blocked on the same waits in every sample: in each of the `--samples` samples of a target, in each `--from` directory. A cycle of the last sample that an earlier one lacks is reported as unconfirmed; a cycle that the last sample lacks only leaves a warning. Neither is a deadlock.
+
+Text output, for `--from testdata/pidin/msg-deadlock`:
+
+```text
+DEADLOCK: 1 cycle
+
+Cycle 1, in 1 sample:
+  audio-srv 6508566 thread 1 "rx-0": REPLY on config-srv 6524951, channel 1 (SendQ 0, ReceiveQ 0, ReplyQ 1)
+  config-srv 6524951 thread 1 "rx-0": SEND on audio-srv 6508566, channel 1 (SendQ 1, ReceiveQ 0, ReplyQ 1)
+Blocked behind it:
+  demo-client 6541336 thread 1 "main": REPLY on audio-srv 6508566, channel 1 (SendQ 1, ReceiveQ 0, ReplyQ 1)
+Why:
+  audio-srv thread 1 waits for a reply from config-srv. Every thread of config-srv that could send it is blocked: thread 1 (SEND).
+  config-srv thread 1 sends to audio-srv and no thread of audio-srv receives. Every other thread of audio-srv is blocked: thread 1 (REPLY).
+  These threads stay blocked until one of the processes is stopped.
+```
+
+Without a confirmed cycle the text starts with `OK: no deadlock in <n> sample(s)` and lists the blocking waits, each with the reason it is open. Each list shows at most 20 threads, then a count; the JSON report has them all. Names from the target are printed with `?` for each character outside printable ASCII.
+
+The JSON report, `--format json`:
+
+| Field | Content |
+|---|---|
+| `schema` | `ipcdoctor.report/1` |
+| `verdict` | `OK`, `DEADLOCK` or `ERROR` |
+| `samples` | Samples read |
+| `confirmAfter` | Samples a cycle must be in |
+| `threadsVerbose`, `sources` | As in the snapshot, for the last sample |
+| `deadlocks[]` | Confirmed cycles: `confirmedInSamples`, `cycle` (its threads), `victims` (the threads blocked behind it), `explanation` (the lines under "Why") |
+| `unconfirmed[]` | The other cycles of the last sample, with the same fields |
+| `waits[]` | Each blocking wait of the last sample but those of the `pidin` that took it |
+| `warnings` | At most 100, then a count |
+| `error` | With `ERROR`, the reason. The lists are then empty |
+
+A thread has `pid`, `process`, `tid`, `thread`, `state` and, when known, `on`, what it waits for: `pid` and `process`; `tid` and `thread` for MUTEX and JOIN; `mutex`, the address; `chid` when known; `sendQ`, `receiveQ` and `replyQ` when `pidin channels` lists the channel. A wait in `waits` that can still end has `open`, the reason:
+
+| `open` | In the text |
+|---|---|
+| `target-unknown` | the Blocked value could not be read |
+| `owner-unknown` | the mutex owner could not be read |
+| `owner-missing` | the mutex owner is not in the thread list |
+| `thread-missing` | the joined thread is not in the thread list |
+| `process-missing` | the server is not in the thread list |
+| `process-partial` | the thread list of the server is incomplete |
+| `server-runnable` | a thread of `<server>` is RUNNING or READY |
+| `receiver-ready` | a thread of `<server>` is in RECEIVE on the channel |
+| `no-blocked-server-thread` | no thread of `<server>` is in SEND, REPLY, MUTEX or JOIN |
+| `resolver-live` | a thread it waits for is not blocked |
+
+Warnings go to standard error as `ipcdoctor: warning: <text>`, and to the report. The warnings of a sample name the outputs as the files of a capture, `threads-v.txt`, `channels.txt` and `fds.txt`, also on a target. A failed sample goes to standard error as `ipcdoctor: <reason>`: in text nothing goes to standard output, in JSON the report has `verdict` `ERROR`.
+
+`--report <file>` writes the JSON report to the file as well, `ERROR` included, but not after a usage error. The directory must exist: it is not created. The report goes to a temporary file in the same directory, which then replaces the file whole. A symbolic link, a directory, a FIFO or a device is refused and left as it is.
+
+Exit status:
+
+| Status | When |
+|---|---|
+| 0 | No confirmed cycle, with or without warnings and unconfirmed cycles; or the help asked for with `--help` |
+| 1 | At least one confirmed cycle, and no error |
+| 2 | Any error: usage error, failed sample, failed write to standard output or to the report file, no memory left |
+
+An error wins over a deadlock. A signal, such as Ctrl-C, ends the check with 128 plus the signal number: nothing more is written, and the child process is stopped.
+
+## SSH
+
+With a destination the tool runs the `ssh` found in `PATH`:
+
+```text
+ssh -o BatchMode=yes [-p <port>] [-i <file>] [-o <option>]... -o UpdateHostKeys=no -- <destination> <command>
+```
+
+- `BatchMode=yes` comes first and cannot be changed, as `ssh` keeps the first value of an option: `ssh` never asks for a password or a passphrase.
+- An unknown host makes `ssh` fail, and the check exits 2 with its message. The tool never passes `StrictHostKeyChecking`. `-o StrictHostKeyChecking=accept-new` is a choice of the user: `ssh` then adds the host to its `known_hosts`.
+- `UpdateHostKeys=no` keeps `ssh` from adding keys of a known host to `known_hosts`. It comes after the options of the user, who can change it.
+- Each `-o` goes to `ssh` as it is, one argument. No value of the user is part of the command run on the target.
+- `--ssh-command` is an executable, not a command line: it is not split on spaces, and it gets the command for the target as its only argument.
+
+## Limits
+
+- A cycle that forms and ends between two samples is not seen, and SEM, CONDVAR, RWLOCK or BARRIER waits are not followed.
+- Two servers that call each other are reported even when a third thread may still answer, and a victim is likely, not certain.
+- A server with a RUNNING or READY thread makes every wait on it open: a livelock is not seen.
+
+The full list: [`docs/MODEL.md`](docs/MODEL.md#7-limits).
+
 ## Configuration
 
 Environment variables read by the scripts:
@@ -123,7 +254,8 @@ Exit status of the scripts: 0 success, 1 failure, 2 usage error or invalid varia
 | `demo/` | C programs for the target: `audio-srv`, `config-srv`, `demo-client`, `mutex-demo` |
 | `scripts/` | Host scripts: build, deploy, scenarios, capture, reduction, repository check |
 | `testdata/pidin/` | Reduced `pidin` output for each scenario, with the expected verdict in `EXPECTED.md` |
-| `src/main/kotlin/` | Host tool: `pidin` parser, snapshot model, command line |
+| `docs/` | `MODEL.md`: the wait-for model and its limits |
+| `src/main/kotlin/` | Host tool: `pidin` parser, snapshot model, wait-for graph, collection over SSH, command line |
 | `src/test/kotlin/` | Tests of the host tool |
 | `gw`, `gradlew`, `gradle/`, `*.gradle.kts`, `gradle.properties` | Gradle build |
 | `.github/workflows/` | CI: builds and tests the host tool |
