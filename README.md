@@ -144,6 +144,8 @@ One source for each run: capture directories, a destination for `ssh`, or an exe
 
 The sample options are `--samples`, `--interval-ms`, `--timeout` and `--no-fds`: they do not go with `--from`. `-p`, `-i` and `-o` go only with a destination.
 
+What `ssh`, or the `--ssh-command` executable, writes to standard error becomes warnings of the sample, as `target: <line>`, at most 5 lines for each sample. OpenSSH 10.2, for example, warns at each connection when the key exchange is not post-quantum. `-o LogLevel=ERROR` hides such lines, as in the `IPCD_SSH` script above.
+
 Each sample runs one shell command on the target: `pidin -v -F "%a %b %N %h %J %B"`, `pidin channels` and `pidin fds`, each under `timeout`, between marker lines. Nothing is written on the target. A sample fails if the thread list cannot be read; a failed `pidin channels` or `pidin fds` only leaves a warning. The command and its limits: [`docs/MODEL.md`](docs/MODEL.md#8-collection).
 
 A cycle is a deadlock only if its threads are blocked on the same waits in every sample: in each of the `--samples` samples of a target, in each `--from` directory. A cycle of the last sample that an earlier one lacks is reported as unconfirmed; a cycle that the last sample lacks only leaves a warning. Neither is a deadlock.
