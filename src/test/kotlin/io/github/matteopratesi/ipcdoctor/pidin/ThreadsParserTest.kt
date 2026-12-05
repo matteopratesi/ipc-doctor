@@ -271,6 +271,21 @@ class ThreadsParserTest {
     }
 
     @Test
+    fun pidOfALineLeftOutIsReadBeforeTheTid() {
+        // Digits under "pid" of the header, followed by a space: the tid and the rest need not be read.
+        val five = line(5, 1, "five", "main", "RECEIVE", "1")
+        val lines = listOf(HEADER, five, "       5   x broken", "       6   x broken", "112722140 x broken")
+        val parsed = parse(text(lines))
+        assertEquals(SourceStatus.PARTIAL, parsed.status)
+        assertEquals(setOf(5, 6, 112722140), parsed.value.partialPids)
+        assertEquals(listOf(5), parsed.value.processes.map { it.pid })
+        // Digits that may be cut, or not under "pid", are not a pid.
+        val others = parse(text(listOf(HEADER, PROCNTO, "       7", "      8 x", "9 x", "      10x broken")))
+        assertEquals(4, others.warnings.size)
+        assertEquals(emptySet(), others.value.partialPids)
+    }
+
+    @Test
     fun mutexCutInsideTheTidOrThePid() {
         val tidCut = "(0x0123456789abc) 11272214-03 #0".take(28)
         val pidCut = "(0x0123456789abcdef) 11272214-02 #0".take(28)

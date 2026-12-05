@@ -21,6 +21,7 @@ data class ThreadList(val processes: List<ThreadsProcess>, val partialPids: Set<
 object ThreadsParser {
     private val HEADER = Regex("""\s*pid\s+tid\s+name\s+thread name\s+STATE\s+Blocked\s*""")
     private val START = Regex("""^ *(?<pid>\d+) +(?<tid>\d+) """)
+    private val PID = Regex("""^ *(?<pid>\d+) """)
     private val STATE = Regex("""[A-Z0-9_?]+""")
 
     fun parse(text: String, source: String): Parsed<ThreadList> {
@@ -32,6 +33,7 @@ object ThreadsParser {
     }
 
     private class Columns(header: String) {
+        val pidEnd = header.indexOf("pid") + "pid".length
         val tidEnd = header.indexOf("tid") + "tid".length
         val name = header.indexOf("name")
         val threadName = header.indexOf("thread name")
@@ -52,12 +54,14 @@ object ThreadsParser {
         fun read(line: Line) {
             // Of a line too long to read, only the pid at its start.
             val long = line.text.length > PidinText.MAX_LINE_LENGTH
-            val start = START.find(line.text.take(PidinText.MAX_LINE_LENGTH))
-            val pid = start?.int("pid")
+            val text = line.text.take(PidinText.MAX_LINE_LENGTH)
+            val start = START.find(text)
+            // Without a tid, the pid of a line left out is read alone.
+            val pid = start?.int("pid") ?: pidAlone(text)
             val tid = start?.int("tid")
             when {
                 long -> drop(line, pid, PidinText.TOO_LONG)
-                start == null -> warnings.drop(line, "not a thread line")
+                start == null -> drop(line, pid, "not a thread line")
                 pid == null || tid == null -> drop(line, pid, "pid or tid out of range")
                 else -> fields(line, pid, tid, start.range.last - columns.tidEnd)
             }
@@ -92,6 +96,13 @@ object ThreadsParser {
             }
             process.threads[tid] = ThreadInfo(tid, name, state, PidinText.utf8(blocked), parsed.wait)
             rows++
+        }
+
+        // Digits under "pid" of the header, followed by a space: digits at the end of the line may be cut.
+        private fun pidAlone(text: String): Int? {
+            val match = PID.find(text)
+            val digits = match?.groups?.get("pid")?.range
+            return if (digits != null && PidinText.underHeader(digits, columns.pidEnd)) match.int("pid") else null
         }
 
         private fun drop(line: Line, pid: Int?, message: String) {

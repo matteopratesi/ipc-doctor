@@ -110,6 +110,13 @@ object PidinText {
         return Parsed(status, value, warnings.toList(), rows)
     }
 
+    /**
+     * True if the [digits] of a number right-aligned under a header ending at [end] are where they
+     * should be: they end at [end], or start the line and go past it when the number is longer.
+     */
+    fun underHeader(digits: IntRange, end: Int): Boolean =
+        digits.last + 1 == end || (digits.first == 0 && digits.last >= end)
+
     /** [field] without spaces around it. Not [String.trim]: that drops byte 0xA0, part of some UTF-8 chars. */
     fun clean(field: String): String = field.trim(' ')
 

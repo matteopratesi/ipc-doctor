@@ -108,10 +108,8 @@ object FdsParser {
         }
 
         // An fd line indented with spaces has its fd further right than the pid of the header.
-        private fun aligned(match: MatchResult): Boolean {
-            val digits = match.groups["pid"]?.range ?: return false
-            return digits.last + 1 == pidEnd || (digits.first == 0 && digits.last >= pidEnd)
-        }
+        private fun aligned(match: MatchResult): Boolean =
+            match.groups["pid"]?.range?.let { PidinText.underHeader(it, pidEnd) } == true
 
         private fun fd(line: Line, match: MatchResult) {
             val process = current

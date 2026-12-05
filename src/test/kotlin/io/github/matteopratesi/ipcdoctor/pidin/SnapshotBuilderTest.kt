@@ -111,6 +111,15 @@ class SnapshotBuilderTest {
     }
 
     @Test
+    fun pidOnlyInALineWithoutATidIsAPartialProcess(@TempDir dir: Path) {
+        write(dir, CaptureDir.THREADS, listOf(THREADS_HEADER, thread(6, "six"), "       5   x broken"))
+        val snapshot = SnapshotBuilder.build(CaptureDir.read(dir))
+        assertEquals(PARTIAL, snapshot.sources.threads)
+        assertEquals(listOf(5, 6), snapshot.processes.map { it.pid })
+        assertEquals(ProcessInfo(5, "", seenIn = listOf("threads"), partial = true), snapshot.processes.first())
+    }
+
+    @Test
     fun missingFdsAndChannelsThatIsADirectory(@TempDir dir: Path) {
         write(dir, CaptureDir.THREADS, listOf(THREADS_HEADER, thread(1, "procnto-smp-instr")))
         Files.createDirectory(dir.resolve(CaptureDir.CHANNELS))
