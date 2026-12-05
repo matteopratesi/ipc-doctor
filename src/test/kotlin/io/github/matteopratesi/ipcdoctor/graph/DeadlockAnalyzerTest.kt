@@ -650,6 +650,16 @@ class DeadlockAnalyzerTest {
     }
 
     @Test
+    fun cyclesInTheOrderOfTheirFirstThread() {
+        // The cycle of 10/1 and 20/3 leads to that of 20/1 and 20/2, which the search closes first.
+        val analysis = analyze(
+            process(20, "b", reply(3, 10), mutex(2, 20, 1), mutex(1, 20, 2)),
+            process(10, "a", reply(1, 20)),
+        )
+        assertEquals(listOf(listOf("10/1", "20/3"), listOf("20/1", "20/2")), analysis.cycleIds())
+    }
+
+    @Test
     fun victimsInAChain() {
         val analysis = analyze(process(10, "a", mutex(1, 10, 2), mutex(2, 10, 1), join(3, 4), join(4, 1)))
         assertEquals(listOf(listOf("10/1", "10/2")), analysis.cycleIds())

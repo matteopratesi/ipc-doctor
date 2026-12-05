@@ -102,11 +102,29 @@ private class Components(private val graph: WaitGraph, private val blocked: Bool
     private val nextEdge = IntArray(vertices)
     private var depth = 0
     private var counter = 0
-    private val found = ArrayList<IntArray>()
+
+    // The cycle of each thread, or -1, and the number of threads of each cycle.
+    private val cycleOf = IntArray(nodes) { -1 }
+    private val sizes = ArrayList<Int>()
 
     fun cycles(): List<IntArray> {
         for (node in 0 until nodes) if (blocked[node] && order[node] < 0) visit(node)
-        return found.sortedBy { it.first() }
+        // One pass over the threads, which are in pid and tid order: so is each cycle, and the
+        // cycles come in the order of their first thread.
+        val cycles = arrayOfNulls<IntArray>(sizes.size)
+        val filled = IntArray(sizes.size)
+        val found = ArrayList<IntArray>(sizes.size)
+        for (node in 0 until nodes) {
+            val k = cycleOf[node]
+            if (k >= 0) {
+                val cycle = cycles[k] ?: IntArray(sizes[k]).also {
+                    cycles[k] = it
+                    found += it
+                }
+                cycle[filled[k]++] = node
+            }
+        }
+        return found
     }
 
     private fun visit(root: Int) {
@@ -142,15 +160,24 @@ private class Components(private val graph: WaitGraph, private val blocked: Bool
         if (low[vertex] == order[vertex]) component(vertex)
     }
 
+    // Once popped, the component is still in stack, from top until end.
     private fun component(root: Int) {
-        val threads = ArrayList<Int>()
+        val end = top
+        var threads = 0
+        var thread = -1
         do {
             val vertex = stack[--top]
             onStack[vertex] = false
-            if (vertex < nodes) threads += vertex
+            if (vertex < nodes) {
+                threads++
+                thread = vertex
+            }
         } while (vertex != root)
-        val self = threads.size == 1 && graph.outcomes[threads[0]] == Outcome.ToThread(threads[0])
-        if (threads.size > 1 || self) found += threads.toIntArray().apply { sort() }
+        val self = threads == 1 && graph.outcomes[thread] == Outcome.ToThread(thread)
+        if (threads > 1 || self) {
+            for (i in top until end) if (stack[i] < nodes) cycleOf[stack[i]] = sizes.size
+            sizes += threads
+        }
     }
 
     // Edge [i] of [vertex]: a vertex, SKIP for a thread that is not blocked, or NO_EDGE after the last.
