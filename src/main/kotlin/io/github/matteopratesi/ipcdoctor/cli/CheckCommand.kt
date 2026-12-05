@@ -5,13 +5,20 @@ import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.core.CoreCliktCommand
 import com.github.ajalt.clikt.core.ProgramResult
 import com.github.ajalt.clikt.core.UsageError
+import com.github.ajalt.clikt.parameters.arguments.argument
+import com.github.ajalt.clikt.parameters.arguments.convert
+import com.github.ajalt.clikt.parameters.arguments.optional
+import com.github.ajalt.clikt.parameters.groups.provideDelegate
 import com.github.ajalt.clikt.parameters.options.convert
 import com.github.ajalt.clikt.parameters.options.default
 import com.github.ajalt.clikt.parameters.options.NullableOption
 import com.github.ajalt.clikt.parameters.options.multiple
 import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.types.choice
+import com.github.ajalt.clikt.parameters.types.int
+import com.github.ajalt.clikt.parameters.types.restrictTo
 import io.github.matteopratesi.ipcdoctor.collect.CaptureDirSource
+import io.github.matteopratesi.ipcdoctor.collect.SshCommand
 import io.github.matteopratesi.ipcdoctor.collect.runCheck
 import io.github.matteopratesi.ipcdoctor.graph.Explainer
 import io.github.matteopratesi.ipcdoctor.graph.Report
@@ -27,13 +34,35 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
-/** `ipcdoctor check`: looks for deadlocks in saved captures. Prints only to [out] and through echo. */
+/**
+ * `ipcdoctor check`: looks for deadlocks on a live target or in saved captures. Prints only to
+ * [out] and through echo.
+ */
 internal class CheckCommand(private val out: PrintStream, private val host: Host) : CoreCliktCommand(name = "check") {
+    private val destination: String? by argument(
+        "destination",
+        help = "Target for ssh, as [user@]host",
+    ).convert { value -> SshCommand.destinationProblem(value)?.let { fail(it) } ?: value }.optional()
+
     private val from: List<Path> by option(
         "--from",
         metavar = "<dir>",
-        help = "Capture directory, one per sample, at most $MAX_DIRS. A cycle must be in all of them.",
+        help = "Capture directory, one per sample, at most $MAX_DIRS. A cycle must be in all of them",
     ).path().multiple()
+
+    private val transport by TransportOptions()
+
+    private val samples: Int? by option(
+        "--samples",
+        metavar = "<n>",
+        help = "Samples to take from the target. A cycle must be in all of them. Default $DEFAULT_SAMPLES",
+    ).int().restrictTo(1, MAX_SAMPLES)
+
+    private val intervalMs: Int? by option(
+        "--interval-ms",
+        metavar = "<n>",
+        help = "Milliseconds between two samples. Default $DEFAULT_INTERVAL_MS",
+    ).int().restrictTo(0, MAX_INTERVAL_MS)
 
     private val format: String by option("--format", help = "Output format").choice(TEXT, JSON).default(TEXT)
 
@@ -43,17 +72,42 @@ internal class CheckCommand(private val out: PrintStream, private val host: Host
         help = "Also write the JSON report to this file, in an existing directory",
     ).path()
 
-    override fun help(context: Context): String = "Looks for deadlocks in saved captures."
+    override fun help(context: Context): String =
+        "Looks for deadlocks on a target over ssh, through an executable, or in saved captures."
 
     override fun run() {
-        when {
-            from.isEmpty() -> throw UsageError("give --from <dir>")
-            from.size > MAX_DIRS -> throw UsageError("at most $MAX_DIRS directories with --from")
-        }
+        usageProblem()?.let { throw UsageError(it) }
         val gate = ShutdownGate()
-        host.onShutdown(gate::close)
-        val report = runCheck(CaptureDirSource(from), from.size, 0) {}
+        val report = if (from.isEmpty()) {
+            live(gate)
+        } else {
+            host.onShutdown(gate::close)
+            runCheck(CaptureDirSource(from), from.size, 0) {}
+        }
         throw ProgramResult(gate.write { output(report) } ?: EXIT_ERROR)
+    }
+
+    // Once the JVM shuts down, nothing more is written, then the child in progress is stopped.
+    private fun live(gate: ShutdownGate): Report = transport.transport(host.sshProgram, destination).use { target ->
+        host.onShutdown {
+            gate.close()
+            target.close()
+        }
+        val interval = (intervalMs ?: DEFAULT_INTERVAL_MS).toLong()
+        runCheck(transport.collector(target), samples ?: DEFAULT_SAMPLES, interval, host.pause)
+    }
+
+    private fun usageProblem(): String? {
+        val sources = listOf(from.isNotEmpty(), destination != null, transport.sshCommand != null).count { it }
+        val sampling = samples != null || intervalMs != null || transport.sampleOptionsGiven()
+        return when {
+            sources == 0 -> "give --from <dir>, a destination or --ssh-command <executable>"
+            sources > 1 -> "give only one of --from, a destination and --ssh-command"
+            from.size > MAX_DIRS -> "at most $MAX_DIRS directories with --from"
+            destination == null && transport.sshOptionsGiven() -> "-p, -i and -o go only with a destination"
+            from.isNotEmpty() && sampling -> "--samples, --interval-ms, --timeout and --no-fds do not go with --from"
+            else -> null
+        }
     }
 
     // Standard output first, then the report file. The exit status, or EXIT_ERROR if a write failed.
@@ -86,6 +140,10 @@ internal class CheckCommand(private val out: PrintStream, private val host: Host
         const val TEXT = "text"
         const val JSON = "json"
         const val MAX_DIRS = 100
+        const val DEFAULT_SAMPLES = 2
+        const val MAX_SAMPLES = 100
+        const val DEFAULT_INTERVAL_MS = 1000
+        const val MAX_INTERVAL_MS = 60_000
     }
 }
 

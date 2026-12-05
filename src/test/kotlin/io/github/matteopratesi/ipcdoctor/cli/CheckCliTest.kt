@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.github.matteopratesi.ipcdoctor.cli
 
+import io.github.matteopratesi.ipcdoctor.collect.RemoteScript
 import io.github.matteopratesi.ipcdoctor.graph.Report
 import io.github.matteopratesi.ipcdoctor.graph.Verdict
 import io.github.matteopratesi.ipcdoctor.graph.reportJson
@@ -82,6 +83,28 @@ class CheckCliTest {
             listOf("check", "--from", "$TESTDATA/ok-idle", "--report", ""),
             listOf("check", "--from", "$TESTDATA/ok-idle", "--bogus"),
             listOf("check") + List(101) { listOf("--from", "$TESTDATA/ok-idle") }.flatten(),
+            // One source, and the options that go with it.
+            listOf("check", "--from", "$TESTDATA/ok-idle", "--ssh-command", "/bin/true"),
+            listOf("check", "--from", "$TESTDATA/ok-idle", "qnx-target"),
+            listOf("check", "--ssh-command", "/bin/true", "qnx-target"),
+            listOf("check", "--from", "$TESTDATA/ok-idle", "--samples", "2"),
+            listOf("check", "--from", "$TESTDATA/ok-idle", "--interval-ms", "0"),
+            listOf("check", "--from", "$TESTDATA/ok-idle", "--timeout", "30"),
+            listOf("check", "--from", "$TESTDATA/ok-idle", "--no-fds"),
+            listOf("check", "--from", "$TESTDATA/ok-idle", "-p", "22"),
+            listOf("check", "--ssh-command", "/bin/true", "-p", "22"),
+            listOf("check", "--ssh-command", "/bin/true", "-i", "/nonexistent/key"),
+            listOf("check", "--ssh-command", "/bin/true", "-o", "ConnectTimeout=5"),
+            listOf("check", "--samples", "2"),
+            // Values out of their limits.
+            listOf("check", "--ssh-command", ""),
+            listOf("check", "--ssh-command", "/bin/true", "--samples", "0"),
+            listOf("check", "--ssh-command", "/bin/true", "--samples", "101"),
+            listOf("check", "--ssh-command", "/bin/true", "--interval-ms", "-1"),
+            listOf("check", "--ssh-command", "/bin/true", "--interval-ms", "60001"),
+            listOf("check", "--ssh-command", "/bin/true", "--timeout", "4"),
+            listOf("check", "--ssh-command", "/bin/true", "--timeout", "601"),
+            listOf("check", "--ssh-command", "/bin/true", "--samples", "x"),
         )
         for (args in cases) {
             val result = ipcdoctor(args)
@@ -226,6 +249,119 @@ class CheckCliTest {
     }
 
     @Test
+    fun liveTargetThroughAnExecutable(@TempDir dir: Path) {
+        val replay = "${replay(dir, "msg-deadlock")}"
+        val live = ipcdoctor("check", "--ssh-command", replay, "--format", "json")
+        assertEquals(1, live.status, live.err)
+        val report = report(live.out)
+        assertEquals(2, report.samples)
+        assertEquals(listOf(2), report.deadlocks.map { it.confirmedInSamples })
+        assertEquals(true, report.threadsVerbose)
+        // The report of the same capture read twice.
+        val msg = "$TESTDATA/msg-deadlock"
+        assertEquals(ipcdoctor("check", "--from", msg, "--from", msg, "--format", "json"), live)
+        assertEquals(listOf(1000L), pauses)
+        assertEquals(2, runs(dir))
+        val once = ipcdoctor("check", "--ssh-command", replay, "--samples", "1")
+        assertEquals(1, once.status)
+        assertTrue(once.out.startsWith("DEADLOCK: 1 cycle\n\nCycle 1, in 1 sample:\n"), once.out)
+        assertEquals(listOf(1000L), pauses)
+        assertEquals(3, runs(dir))
+        val chain = "${replay(dir, "slow-chain")}"
+        val three = ipcdoctor("check", "--ssh-command", chain, "--samples", "3", "--interval-ms", "0")
+        assertEquals(0, three.status, three.err)
+        assertTrue(three.out.startsWith("OK: no deadlock in 3 samples\n"), three.out)
+        assertEquals(listOf(1000L, 0L, 0L), pauses)
+    }
+
+    @Test
+    fun executablesThatFail() {
+        val cases = mapOf(
+            "/bin/false" to "false exited with status 1",
+            "/bin/true" to "no pidin output from true",
+        )
+        for ((program, reason) in cases) {
+            assertEquals(Result(2, "", "ipcdoctor: $reason\n"), ipcdoctor("check", "--ssh-command", program))
+        }
+        val missing = ipcdoctor("check", "--ssh-command", "/nonexistent/x", "--format", "json")
+        assertEquals(2, missing.status)
+        assertTrue(missing.err.startsWith("ipcdoctor: cannot start x: "), missing.err)
+        assertEquals(Verdict.ERROR, report(missing.out).verdict)
+        assertEquals(emptyList(), pauses)
+    }
+
+    @Test
+    fun directToTheTarget(@TempDir dir: Path) {
+        val direct = Host(sshProgram = "${fakeSsh(dir)}", pause = { pauses += it }, onShutdown = { hooks += it })
+        // Arguments split on spaces: the check command line, and what ssh gets before the remote command.
+        val cases = mapOf(
+            "qnx-target" to "-o BatchMode=yes -o UpdateHostKeys=no -- qnx-target",
+            "-p 2222 -i /nonexistent/key -o ConnectTimeout=5 -o Port=22 root@qnx-target" to
+                "-o BatchMode=yes -p 2222 -i /nonexistent/key -o ConnectTimeout=5 -o Port=22 " +
+                "-o UpdateHostKeys=no -- root@qnx-target",
+            "-oConnectTimeout=5 qnx-target" to
+                "-o BatchMode=yes -o ConnectTimeout=5 -o UpdateHostKeys=no -- qnx-target",
+        )
+        val refused = "ipcdoctor: ssh exited with status 255: ssh: connect to host qnx-target: fake\n"
+        for ((args, expected) in cases) {
+            assertEquals(Result(2, "", refused), ipcdoctor(listOf("check") + args.split(" "), direct), args)
+            val recorded = Files.readAllLines(dir.resolve("args"))
+            assertEquals(expected.split(" "), recorded.dropLast(1))
+            assertEquals(RemoteScript.build(nonceOf(recorded.last()), 30, fds = true), recorded.last())
+        }
+        // Only the remote command changes.
+        assertEquals(2, ipcdoctor(listOf("check", "--timeout", "600", "--no-fds", "qnx-target"), direct).status)
+        val recorded = Files.readAllLines(dir.resolve("args"))
+        assertEquals(cases.getValue("qnx-target").split(" "), recorded.dropLast(1))
+        assertEquals(RemoteScript.build(nonceOf(recorded.last()), 600, fds = false), recorded.last())
+        assertEquals(emptyList(), pauses)
+    }
+
+    @Test
+    fun nothingStartsOnAUsageError(@TempDir dir: Path) {
+        val direct = Host(sshProgram = "${fakeSsh(dir)}", pause = { pauses += it }, onShutdown = { hooks += it })
+        val cases = listOf(
+            listOf("--", "-oProxyCommand=x"),
+            listOf(""),
+            listOf("qnx target"),
+            listOf("qnx-target\n"),
+            listOf("-o", "BatchMode=no", "qnx-target"),
+            listOf("-o", "batchmode=no", "qnx-target"),
+            listOf("-oBatchMode=no", "qnx-target"),
+            listOf("-o", "", "qnx-target"),
+            listOf("-o", "=x", "qnx-target"),
+            listOf("-oProxyCommand=x"),
+            listOf("-p", "0", "qnx-target"),
+            listOf("-p", "65536", "qnx-target"),
+            listOf("-i", "", "qnx-target"),
+        )
+        for (args in cases) {
+            val result = ipcdoctor(listOf("check") + args, direct)
+            assertEquals(2, result.status, "$args")
+            assertEquals("", result.out, "$args")
+            assertTrue("Error: " in result.err, "$args: ${result.err}")
+        }
+        assertEquals(listOf("ssh"), names(dir))
+        assertEquals(emptyList(), hooks)
+    }
+
+    @Test
+    fun nothingIsWrittenAfterAShutdownDuringAPause(@TempDir dir: Path) {
+        val file = dir.resolve("report.json")
+        val closing = Host(
+            sshProgram = "/nonexistent/x",
+            pause = { hooks.forEach { it() } },
+            onShutdown = { hooks += it },
+        )
+        val args = listOf("check", "--ssh-command", "${replay(dir, "msg-deadlock")}", "--report", "$file")
+        assertEquals(Result(2, "", ""), ipcdoctor(args, closing))
+        assertEquals(1, hooks.size)
+        // The second sample is not taken.
+        assertEquals(1, runs(dir))
+        assertEquals(listOf("replay-msg-deadlock", "runs"), names(dir))
+    }
+
+    @Test
     fun sameOutputEveryTime() {
         val args = listOf("check", "--from", "$TESTDATA/mixed-deadlock", "--from", "$TESTDATA/mixed-deadlock")
         assertEquals(ipcdoctor(args), ipcdoctor(args))
@@ -234,7 +370,7 @@ class CheckCliTest {
 
     private fun ipcdoctor(vararg args: String): Result = ipcdoctor(args.toList())
 
-    private fun ipcdoctor(args: List<String>): Result {
+    private fun ipcdoctor(args: List<String>, host: Host = this.host): Result {
         val out = ByteArrayOutputStream()
         val err = ByteArrayOutputStream()
         val status = PrintStream(out, true, Charsets.UTF_8).use { o ->
@@ -242,6 +378,40 @@ class CheckCliTest {
         }
         return Result(status, out.toString(Charsets.UTF_8), err.toString(Charsets.UTF_8))
     }
+
+    // Prints the capture of [scenario] as the remote command would, with the nonce taken from its
+    // only argument, and adds a line to the file runs.
+    private fun replay(dir: Path, scenario: String): Path {
+        val capture = Path.of(TESTDATA, scenario).toAbsolutePath()
+        return script(
+            dir.resolve("replay-$scenario"),
+            "echo run >> '$dir/runs'",
+            "m=\${1%%;*}; m=\${m#m=}",
+            "for s in threads channels fds; do",
+            "  f=\$s; [ \$s = threads ] && f=threads-v",
+            "  echo \"\$m B \$s\"; cat '$capture'/\$f.txt; echo; echo \"\$m E \$s 0\"",
+            "done",
+            "echo \"\$m DONE\"",
+        )
+    }
+
+    // Writes its arguments to the file args, one a line, and fails as ssh does without a connection.
+    private fun fakeSsh(dir: Path): Path = script(
+        dir.resolve("ssh"),
+        "for a in \"\$@\"; do printf '%s\\n' \"\$a\"; done > '$dir/args'",
+        "echo 'ssh: connect to host qnx-target: fake' >&2",
+        "exit 255",
+    )
+
+    private fun script(file: Path, vararg lines: String): Path {
+        Files.writeString(file, lines.joinToString("\n", "#!/bin/sh\n", "\n"))
+        assertTrue(file.toFile().setExecutable(true))
+        return file
+    }
+
+    private fun runs(dir: Path): Int = Files.readAllLines(dir.resolve("runs")).size
+
+    private fun nonceOf(command: String): String = command.removePrefix("m=IPCD-").substringBefore(';')
 
     private fun report(json: String): Report = reportJson.decodeFromString(Report.serializer(), json)
 
