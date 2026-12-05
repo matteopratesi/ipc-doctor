@@ -15,7 +15,7 @@ Work in progress for the QNX Global Hackathon 2026.
 | `testdata/pidin/`: real `pidin` captures with expected results | Done |
 | Host tool: `pidin` parser and `snapshot` command | Done |
 | Host tool: wait-for graph, `check` command, collection over SSH | Done |
-| Host tool: web view | Not started |
+| Host tool: web view, `watch` command | Done |
 
 ## How it works
 
@@ -26,6 +26,8 @@ The `check` command of the host tool:
 3. Removes the waits that a live thread can still end, such as a SEND to a server with a thread in RECEIVE, and repeats until nothing changes. What is left are threads that, for the model, wait only for blocked threads.
 4. Does this for each sample, two by default, and reports each cycle seen in all of them, with the threads that wait behind it.
 
+The `watch` command takes samples in the same way until it is stopped, and serves a local page that draws the wait-for graph of the latest one.
+
 The model and its limits: [`docs/MODEL.md`](docs/MODEL.md).
 
 ## Requirements
@@ -35,6 +37,7 @@ The model and its limits: [`docs/MODEL.md`](docs/MODEL.md).
 - QNX SDP 8.0 for `qcc` (gcc 12.2.0), in `~/qnx800` or at the path in `QNX_ENV`.
 - A QNX OS 8.0 x86_64 target with root SSH access. Tested on a QEMU image built with `mkqnximage --type=qemu --arch=x86_64 --ssh-ident=<public key>`.
 - For `check` on a target: `pidin`, `timeout` and a POSIX shell as the login shell on the target. The image built by `mkqnximage` has them.
+- For `watch`: a Java runtime with the `jdk.httpserver` module, listed by `java --list-modules | grep jdk.httpserver`, and a recent browser for the page.
 
 ## Quick start
 
@@ -55,6 +58,14 @@ Look for a deadlock in a capture: `msg-deadlock` has one, `slow-chain` does not.
 build/install/ipcdoctor/bin/ipcdoctor check --from testdata/pidin/msg-deadlock; echo "exit=$?"
 build/install/ipcdoctor/bin/ipcdoctor check --from testdata/pidin/slow-chain
 ```
+
+Watch the captures in a browser. The tool prints the address of the page, takes a sample from each directory, then from the last one again, until Ctrl-C:
+
+```bash
+build/install/ipcdoctor/bin/ipcdoctor watch --replay testdata/pidin/ok-idle --replay testdata/pidin/msg-deadlock
+```
+
+Open `http://127.0.0.1:8787/`. After the first samples, green for `ok-idle` and amber for the first sample of `msg-deadlock`, the page stays red: the cycle is in two samples in a row.
 
 The scripts reach the target through `IPCD_SSH`, an executable that runs its only argument as a shell command on the target. Replace `root@qnx-target` with your target, and add `-p` or `-i` if needed:
 
@@ -84,6 +95,12 @@ Check the target while a scenario runs, through `IPCD_SSH` or through `ssh`:
 build/install/ipcdoctor/bin/ipcdoctor check --ssh-command "$IPCD_SSH"
 build/install/ipcdoctor/bin/ipcdoctor check root@qnx-target
 ./scripts/scenario.sh stop
+```
+
+Or watch the target: open the printed address, then start and stop a scenario from another terminal. Ctrl-C stops `watch`.
+
+```bash
+build/install/ipcdoctor/bin/ipcdoctor watch --ssh-command "$IPCD_SSH"
 ```
 
 The scenarios are described in [`demo/README.md`](demo/README.md).
@@ -214,6 +231,60 @@ Exit status:
 
 An error wins over a deadlock. A signal, such as Ctrl-C, ends the check with 128 plus the signal number: no new write begins, a write already in progress may finish within a short wait, and the child and the descendants it still has get SIGTERM, then SIGKILL. A process left in the background by the child, or by a descendant, that already exited is not stopped: a `--ssh-command` script must end with `exec ssh ...`, as `~/qnx-ssh` in the quick start.
 
+## Watch
+
+```text
+ipcdoctor watch --replay <dir> [--replay <dir>]... [--loop] [<page options>]
+ipcdoctor watch [-p <port>] [-i <file>] [-o <option>]... <destination> [--timeout <n>] [--no-fds] [<page options>]
+ipcdoctor watch --ssh-command <executable> [--timeout <n>] [--no-fds] [<page options>]
+```
+
+`watch` takes a sample as `check` does, then another one after `--interval-ms`, until it is stopped, and serves a page on 127.0.0.1 with the wait-for graph of the latest sample. It prints only the address of the page, and does not open a browser. One source for each run: capture directories, a destination for `ssh`, or an executable.
+
+| Option | Meaning |
+|---|---|
+| `--replay <dir>` | A capture directory, one for each sample, in the order given. At most 100. After the last one, it is read again at every sample |
+| `--loop` | With `--replay`: after the last directory, start again from the first |
+| `<destination>`, `-p <port>`, `-i <file>`, `-o <option>`, `--ssh-command <executable>` | As for `check` |
+| `--timeout <n>` | Seconds allowed for one sample, 5 to 600. Default 30 |
+| `--no-fds` | Do not run `pidin fds` |
+| `--http-port <n>` | Port of the page on 127.0.0.1: 1024 to 65535, or 0 for a free one. Default 8787 |
+| `--interval-ms <n>` | Milliseconds between two samples, 100 to 60000. Default 1000 |
+| `--confirm-after <n>` | Samples in a row that must show a cycle, 1 to 100. Default 2 |
+
+The page options are `--http-port`, `--interval-ms` and `--confirm-after`. `--timeout` and `--no-fds` do not go with `--replay`, `--loop` goes only with it, and `-p`, `-i` and `-o` go only with a destination.
+
+The page:
+
+- The strip at the top gives the verdict of the latest sample: green `OK: no deadlock`; amber `Possible deadlock`, for a cycle seen in fewer than `--confirm-after` samples in a row; red `DEADLOCK`. It is grey before the first sample, `Waiting for the first sample`; after a failed sample, `NO DATA`; and while the page cannot reach the tool, `Disconnected`. Below it: the sample number, the source, and the counts of processes, threads and blocking waits.
+- The graph has a box for each process, with its threads, and an arrow for each blocking wait, labelled with its type and, for SEND and REPLY, its channel when known. SEND and REPLY point to the server process, MUTEX to the owner thread, JOIN to the joined thread. By default it draws only the threads in a blocking wait or that a MUTEX or JOIN waits for, their processes, and the processes that a SEND or REPLY waits for; what was drawn in an earlier sample stays while it exists. `All processes` draws every process and thread. The nodes move only when the set of nodes drawn changes; `Fit` brings the whole graph into view.
+- The panel lists each cycle as `check` does: its threads, the threads blocked behind it and why, with a link to the QNX documentation on the send hierarchy when messages are involved. A click on the title of a cycle selects its threads and brings them into view. A click on a box, a thread or an arrow shows its details; the details follow it while it is drawn. The warnings of the sample are in a closed section.
+
+| In the legend | Look |
+|---|---|
+| In a confirmed cycle | Thick red arrow; thread and box with a red border |
+| In a cycle not confirmed yet | Amber arrow; thread and box with an amber border |
+| Blocked behind a cycle | Thin dashed red arrow; thread with a dashed red border |
+| Open wait | Thin dashed grey arrow, with a tint for each type |
+| CONDVAR or SEM: not followed | Thread with a dotted border |
+| Thread list incomplete | Box with a dashed border, `(incomplete)` after its name |
+
+Red is not the only mark: thickness, dashes and labels tell these apart too.
+
+A failed sample does not stop `watch`. Its reason goes to standard error as `ipcdoctor: <reason>`, once for each run of failures with the same reason. The page says `NO DATA: <reason>` and keeps the last graph, faded; a cycle must again be seen in `--confirm-after` samples in a row.
+
+Exit status:
+
+| Status | When |
+|---|---|
+| 0 | The help asked for with `--help` |
+| 2 | Usage error; a `--replay` directory that cannot be read, a port in use or a failed write to standard output, before the first sample |
+| 128 plus the signal number | Stopped by a signal: 130 with Ctrl-C, 143 with SIGTERM, 129 with SIGHUP |
+
+`watch` never exits with 1: a deadlock is on the page. On a signal it takes no new sample, stops the child in progress as `check` does, then closes the page.
+
+The page is served on 127.0.0.1 only, and the tool listens on no other address. There is no authentication: anyone with a session on the machine can read it, with the names, pids and states of the processes of the target. To look at it from another machine, forward the port over SSH with the same number on both ends, as the port is part of the `Host` check: on that machine run `ssh -L 8787:127.0.0.1:8787 <host>`, where `<host>` runs `watch`, then open `http://127.0.0.1:8787/` in its browser. A request is answered only if its `Host` is `127.0.0.1` or `localhost` with the port in use, and without an `Origin` of another site; only GET is served, and the body of a request is never read. The page asks only its own address: its script and style, the vendored Cytoscape.js, the state at `/api/state` and its updates at `/events`. It makes no request to the network; the link to the QNX documentation opens only on a click.
+
 ## SSH
 
 With a destination the tool runs the `ssh` found in `PATH`:
@@ -234,6 +305,9 @@ ssh -o BatchMode=yes [-p <port>] [-i <file>] [-o <option>]... -o UpdateHostKeys=
 - A cycle that forms and ends between two samples is not seen, and SEM, CONDVAR, RWLOCK or BARRIER waits are not followed.
 - Two servers that call each other are reported even when a third thread may still answer, and a victim is likely, not certain.
 - A RUNNING or READY thread makes every SEND and REPLY to its process open: a livelock is not seen.
+- The page of `watch` draws at most 200 processes and 400 threads, chosen in this order: threads in confirmed cycles, in other cycles, blocked behind a cycle, in other blocking waits, in open waits, those a MUTEX or JOIN waits for, those drawn before, then the others. The line under the strip then says `Graph cut: <a> of <b> threads drawn`. The panel lists at most 20 cycles, 20 threads and 20 threads blocked behind each cycle, 20 warnings and 40 detail rows for each element. Labels are cut to 40 characters and values to 200.
+- At most 8 pages, or tabs, get the updates as a stream; the others ask for the state at a fixed interval. The server uses at most 16 threads and, where the JDK reads `jdk.httpserver.maxConnections`, 64 connections. A local process that keeps them busy, with requests left half sent or connections left open, keeps the page from answering until it closes them; the sampling goes on and Ctrl-C still works.
+- Channel flags are shown in hex, as `pidin` prints them. CONDVAR and SEM waits are marked on the page and not followed.
 
 The full list: [`docs/MODEL.md`](docs/MODEL.md#7-limits).
 
@@ -260,7 +334,8 @@ Exit status of the scripts: 0 success, 1 failure, 2 usage error or invalid varia
 | `scripts/` | Host scripts: build, deploy, scenarios, capture, reduction, repository check |
 | `testdata/pidin/` | Reduced `pidin` output for each scenario, with the expected verdict in `EXPECTED.md` |
 | `docs/` | `MODEL.md`: the wait-for model and its limits |
-| `src/main/kotlin/` | Host tool: `pidin` parser, snapshot model, wait-for graph, collection over SSH, command line |
+| `src/main/kotlin/` | Host tool: `pidin` parser, snapshot model, wait-for graph, collection over SSH, command line, page server and view state |
+| `src/main/resources/web/` | The page of `watch`: `index.html`, `style.css`, `app.js`; in `vendor/`, Cytoscape.js 3.35.0 and its license |
 | `src/test/kotlin/` | Tests of the host tool |
 | `gw`, `gradlew`, `gradle/`, `*.gradle.kts`, `gradle.properties` | Gradle build |
 | `.github/workflows/` | CI: builds and tests the host tool |
@@ -296,4 +371,4 @@ It fails on binaries, archives, disk images, symlinks, submodules, QNX SDP heade
 
 ## License
 
-Apache-2.0: see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE). QNX is a trademark of BlackBerry Limited. This project is not affiliated with or endorsed by BlackBerry Limited.
+Apache-2.0: see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE). Cytoscape.js, in `src/main/resources/web/vendor/`, is under the MIT license: see [`NOTICE`](NOTICE). QNX is a trademark of BlackBerry Limited. This project is not affiliated with or endorsed by BlackBerry Limited.
