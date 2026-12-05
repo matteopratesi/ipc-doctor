@@ -13,6 +13,7 @@ import java.io.OutputStream
 import java.io.PrintStream
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -282,14 +283,17 @@ class CheckCliTest {
         val hooks = mutableListOf<() -> Unit>()
         val shutdown = Host(onShutdown = { hooks += it })
         // Standard output runs the hook in a thread of its own, as the JVM does on a signal, and
-        // waits for it: the hook waits for the output in vain.
+        // waits for it within a bound: the hook waits for the output in vain.
+        var hook: Thread? = null
         val out = object : OutputStream() {
             var signal = true
 
             override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
 
             override fun write(b: ByteArray, off: Int, len: Int) {
-                if (signal) thread { hooks.forEach { it() } }.join()
+                if (signal) {
+                    hook = thread { hooks.forEach { it() } }.apply { join(TimeUnit.SECONDS.toMillis(WAIT_SECONDS)) }
+                }
                 signal = false
             }
         }
@@ -298,6 +302,7 @@ class CheckCliTest {
         PrintStream(out, true, Charsets.UTF_8).use { o ->
             PrintStream(err, true, Charsets.UTF_8).use { e -> run(args, o, e, shutdown) }
         }
+        assertEquals(false, hook?.isAlive)
         assertEquals(1, hooks.size)
         assertEquals("", err.toString(Charsets.UTF_8))
         // No report file is started once the hook has run.
@@ -503,6 +508,9 @@ class CheckCliTest {
 
     private companion object {
         const val LONGEST_NAME = 255
+
+        // Longer than the wait of the shutdown hook for the output.
+        const val WAIT_SECONDS = 10L
         val TESTDATA: String = System.getProperty("ipcd.testdata", "testdata/pidin")
     }
 }
