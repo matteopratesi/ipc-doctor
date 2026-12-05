@@ -143,6 +143,8 @@ int main(int argc, char **argv)
             handle_pulse(&msg.pulse);
             continue;
         }
+        if (!ipcd_check_len(rcvid, &info))
+            continue;
         switch (msg.type) {
         case IPCD_GET_CONFIG:
             handle_get_config(rcvid, false);

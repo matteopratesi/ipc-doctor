@@ -13,6 +13,7 @@
 #include <string.h>
 #include <sys/dispatch.h>
 #include <sys/neutrino.h>
+#include <sys/types.h>
 
 #include "ipcd_proto.h"
 
@@ -80,6 +81,19 @@ static inline void ipcd_reply(rcvid_t rcvid, int err, const struct ipcd_reply *r
 
     if (rc == -1)
         ipcd_log("reply: %s", strerror(errno));
+}
+
+/*
+ * Every message is read as type and subtype, system range included.
+ * A shorter one gets EBADMSG. Returns false in that case.
+ */
+static inline bool ipcd_check_len(rcvid_t rcvid, const struct _msg_info *info)
+{
+    if (info->msglen >= (ssize_t)sizeof(struct ipcd_msg))
+        return true;
+    if (MsgError(rcvid, EBADMSG) == -1)
+        ipcd_log("MsgError: %s", strerror(errno));
+    return false;
 }
 
 /*

@@ -132,6 +132,8 @@ static void *rx_loop(void *arg)
             handle_pulse(&msg.pulse);
             continue;
         }
+        if (!ipcd_check_len(rcvid, &info))
+            continue;
         switch (msg.type) {
         case IPCD_PLAY:
             handle_play(rcvid, false);
