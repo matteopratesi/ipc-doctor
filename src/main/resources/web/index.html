@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IPC Doctor</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css" id="__________cytoscape_stylesheet">
+<script src="/vendor/cytoscape.min.js" defer></script>
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header id="strip" class="strip starting" role="status">
+<h1 id="headline">Waiting for the first sample</h1>
+<p id="notes" class="notes"></p>
+</header>
+<main>
+<section class="view" aria-label="Wait-for graph">
+<div class="toolbar">
+<button type="button" id="fit">Fit</button>
+</div>
+<div id="graph" class="graph"></div>
+<ul class="legend" aria-label="Legend">
+<li><span class="swatch edge-deadlock"></span>In a confirmed cycle</li>
+<li><span class="swatch edge-unconfirmed"></span>In a cycle not confirmed yet</li>
+<li><span class="swatch edge-victim"></span>Blocked behind a cycle</li>
+<li><span class="swatch edge-open"></span>Open wait</li>
+<li><span class="swatch node-soft"></span>CONDVAR or SEM: not followed</li>
+<li><span class="swatch node-partial"></span>Thread list incomplete</li>
+</ul>
+</section>
+</main>
+</body>
+</html>
