@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# Fails if a tracked file is a binary, an archive or a disk image, contains a
-# QNX SDP header, a secret or a personal path, or is larger than 1 MiB outside
-# vendor/.
+# Fails if a tracked file is a binary, an archive or a disk image, a symlink
+# or a submodule, contains a QNX SDP header, a secret or a personal path, or
+# is larger than 1 MiB outside vendor/.
 #
 # Usage: scripts/check-repo-clean.sh [<commit>]
-# Without <commit> it checks the index.
+# Without <commit> it checks the index, and the work tree copy of the files
+# added with git add -N.
 # Exit status: 0 clean, 1 not clean or error, 2 usage error.
 set -euo pipefail
 
@@ -14,12 +15,15 @@ if (($# > 1)); then
   echo "usage: ${0##*/} [<commit>]" >&2
   exit 2
 fi
-if (($# == 1)) && ! git rev-parse --verify --quiet "$1^{commit}" >/dev/null; then
-  echo "not a commit: $1" >&2
+if ! top=$(git rev-parse --show-toplevel); then
+  echo "check-repo-clean: run it inside a git work tree" >&2
   exit 2
 fi
-
-cd "$(git rev-parse --show-toplevel)"
+cd "$top"
+if (($# == 1)) && ! git rev-parse --verify --quiet "$1^{commit}" >/dev/null; then
+  echo "check-repo-clean: not a commit: $1" >&2
+  exit 2
+fi
 
 max_bytes=$((1024 * 1024))
 binary_re='ELF|archive|compressed data|disk image|boot sector|filesystem data|QCOW'
@@ -39,25 +43,49 @@ checks=(
 
 entries() {
   if (($# == 1)); then
-    git ls-tree -r -z --format='%(objecttype) %(objectname)%x09%(path)' "$1"
+    git ls-tree -r -z --format='%(objectmode) %(objectname)%x09%(path)' "$1"
   else
-    git ls-files -z --format='%(objecttype) %(objectname)%x09%(path)'
+    git ls-files -z --format='%(objectmode) %(objectname)%x09%(path)'
+  fi
+}
+
+# Files added with git add -N: their index entry is an empty blob.
+intent_to_add() {
+  if (($# == 0)); then
+    git diff --no-color --no-ext-diff --no-renames --name-only -z --diff-filter=A
+  fi
+}
+
+is_intent_to_add() {
+  local p
+  for p in "${added_with_n[@]}"; do
+    [[ $p == "$1" ]] && return 0
+  done
+  return 1
+}
+
+# $1: blob or file, $2: object name or path.
+content() {
+  if [[ $1 == blob ]]; then
+    git cat-file blob "$2"
+  else
+    cat -- "$2"
   fi
 }
 
 # Subshells, so that pipefail does not turn an early exit of file or grep
 # into a failure.
-blob_type() (
+file_type() (
   set +o pipefail
-  git cat-file blob "$1" | file -b -
+  content "$1" "$2" | file -b -
 )
-blob_encoding() (
+file_encoding() (
   set +o pipefail
-  git cat-file blob "$1" | file -b --mime-encoding -
+  content "$1" "$2" | file -b --mime-encoding -
 )
-blob_matches() (
+file_matches() (
   set +o pipefail
-  git cat-file blob "$1" | grep -Eaq ${2:+"$2"} -- "$3"
+  content "$1" "$2" | grep -Eaq ${3:+"$3"} -- "$4"
 )
 
 is_allowed_binary() {
@@ -74,22 +102,43 @@ flag() {
   failed=1
 }
 
+mapfile -t -d '' added_with_n < <(intent_to_add "$@")
+wait "$!" || { echo "check-repo-clean: cannot list the files added with git add -N" >&2; exit 1; }
+
 checked=0
 while IFS=$'\t' read -r -d '' meta path; do
-  read -r type oid <<<"$meta"
-  [[ $type == blob ]] || continue
+  read -r mode oid <<<"$meta"
   checked=$((checked + 1))
+  case $mode in
+    100644 | 100755) ;;
+    120000) flag "$path" "symlink"; continue ;;
+    160000) flag "$path" "submodule"; continue ;;
+    *) flag "$path" "unexpected mode $mode"; continue ;;
+  esac
 
-  size=$(git cat-file -s "$oid")
+  kind=blob src=$oid
+  if is_intent_to_add "$path"; then
+    if [[ -L $path || ! -f $path ]]; then
+      flag "$path" "added with git add -N, not a regular file in the work tree"
+      continue
+    fi
+    kind=file src=$path
+  fi
+
+  if [[ $kind == blob ]]; then
+    size=$(git cat-file -s "$oid")
+  else
+    size=$(wc -c <"$path")
+  fi
   if ((size > max_bytes)) && [[ /$path != */vendor/* ]]; then
     flag "$path" "larger than 1 MiB outside vendor/"
   fi
   if ((size > 0)) && ! is_allowed_binary "$path" &&
-    { [[ $(blob_encoding "$oid") == binary ]] || [[ $(blob_type "$oid") =~ $binary_re ]]; }; then
+    { [[ $(file_encoding "$kind" "$src") == binary ]] || [[ $(file_type "$kind" "$src") =~ $binary_re ]]; }; then
     flag "$path" "binary, archive or disk image"
   fi
   for ((i = 0; i < ${#checks[@]}; i += 3)); do
-    if blob_matches "$oid" "${checks[i + 1]}" "${checks[i + 2]}"; then
+    if file_matches "$kind" "$src" "${checks[i + 1]}" "${checks[i + 2]}"; then
       flag "$path" "${checks[i]}"
     fi
   done
