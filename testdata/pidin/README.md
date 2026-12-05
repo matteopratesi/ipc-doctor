@@ -24,6 +24,7 @@ Real `pidin` output from QNX OS 8.0, x86_64, QEMU image built with `mkqnximage`,
 - A 28-character MUTEX value can be complete or cut: `(0x560d0cb010) 7000086-03 #0` has a 7-digit pid, `(0x4b05a42010) 11272214-03 #` an 8-digit one.
 - With `-v`, MUTEX is not cut: its lines are 102 characters with a 7-digit pid, 103 with an 8-digit pid.
 - Thread names are cut to 20 characters, keeping the end: `worker-ba-0123456789abcdefghij` shows as `0123456789abcdefghij`, `Entropy Collection Thread` as `py Collection Thread`. With `%40h` both show in full.
+- Process names are cut to 18 characters, keeping the end, with and without `-v`: `mutex-demo-long-name-0123` shows as `emo-long-name-0123`. The other columns keep their place. Seen on the target, not in these files.
 - `-F` copies other characters: `"%a|%b|%N|%h|%J|%B"` puts `|` between the padded fields. `%40N` and `%40h` widen the columns.
 - A thread without a name shows its tid.
 
@@ -70,3 +71,5 @@ Real `pidin` output from QNX OS 8.0, x86_64, QEMU image built with `mkqnximage`,
 - With `set -u`, an empty `"$@"` is an error: use `${1+"$@"}`.
 - Detached start needs stdin, stdout and stderr redirected. Then `nohup cmd … &`, `cmd … &` and `on -d cmd …` all return at once.
 - Without redirections, `nohup cmd &` and `on -d cmd` keep the SSH session open. The command survives when the session is killed.
+- `cp /tmp/ipcd/mutex-demo /tmp/ipcd/mutex-demo-long-name-0123 && cd /tmp/ipcd && nohup ./mutex-demo-long-name-0123 >/dev/null 2>&1 </dev/null &` keeps the session open too: `&` puts the whole list in the background, and the list has no redirections. The program survived when the session was killed.
+- OpenSSH 10.2p1 on the host writes three lines to stderr at each connection to the VM. The first is `** WARNING: connection is not using a post-quantum key exchange algorithm.` With `-o LogLevel=ERROR`, as in `~/qnx-ssh` of the top-level README, they do not appear. `check` with a destination does not pass that option: the lines become warnings of each sample, `target: ** WARNING: ...`.

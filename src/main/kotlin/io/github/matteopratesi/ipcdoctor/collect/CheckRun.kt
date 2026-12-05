@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: Apache-2.0
+package io.github.matteopratesi.ipcdoctor.collect
+
+import io.github.matteopratesi.ipcdoctor.graph.DeadlockAnalyzer
+import io.github.matteopratesi.ipcdoctor.graph.DeadlockTracker
+import io.github.matteopratesi.ipcdoctor.graph.Report
+
+private const val INTERRUPTED = "interrupted"
+
+/**
+ * Takes [samples] samples from [source], calling [pause] with [intervalMs] between two of them,
+ * and confirms the cycles over all of them: a cycle is confirmed if it is in every sample.
+ * Takes every sample and no more, unless one fails: the report is then an error, with its reason.
+ */
+fun runCheck(source: SampleSource, samples: Int, intervalMs: Long, pause: (Long) -> Unit): Report {
+    require(samples >= 1) { "samples must be at least 1" }
+    val tracker = DeadlockTracker(samples)
+    var failure: String? = null
+    var report: Report? = null
+    var seq = 1
+    while (failure == null && seq <= samples) {
+        when (val sample = source.sample(seq.toLong())) {
+            is Sample.Failed -> failure = sample.reason
+            is Sample.Taken -> report = tracker.add(DeadlockAnalyzer.analyze(sample.snapshot), sample.notes)
+        }
+        if (failure == null && seq < samples && !rest(pause, intervalMs)) failure = INTERRUPTED
+        seq++
+    }
+    return failure?.let(tracker::error) ?: report ?: tracker.error(INTERRUPTED)
+}
+
+// False if the thread was interrupted. Its interrupt flag is set again.
+private fun rest(pause: (Long) -> Unit, intervalMs: Long): Boolean = try {
+    pause(intervalMs)
+    true
+} catch (ignored: InterruptedException) {
+    Thread.currentThread().interrupt()
+    false
+}

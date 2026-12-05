@@ -316,11 +316,13 @@ class ThreadsParserTest {
         val parsed = parse(text(lines))
         assertEquals(SourceStatus.PARTIAL, parsed.status)
         assertEquals(setOf(5, 6, 112722140), parsed.value.partialPids)
+        assertEquals(false, parsed.value.pidLost)
         assertEquals(listOf(5), parsed.value.processes.map { it.pid })
         // Digits that may be cut, or not under "pid", are not a pid.
         val others = parse(text(listOf(HEADER, PROCNTO, "       7", "      8 x", "9 x", "      10x broken")))
         assertEquals(4, others.warnings.size)
         assertEquals(emptySet(), others.value.partialPids)
+        assertEquals(true, others.value.pidLost)
     }
 
     @Test

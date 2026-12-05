@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: Apache-2.0
+package io.github.matteopratesi.ipcdoctor.collect
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+
+class RemoteScriptTest {
+    @Test
+    fun wholeCommand() {
+        val threads = "echo \"\$m B threads\" || exit 1; timeout 7 pidin -v -F \"%a %b %N %h %J %B\"; r=\$?; echo; " +
+            "echo \"\$m E threads \$r\" || exit 1; "
+        val channels = "echo \"\$m B channels\" || exit 1; timeout 7 pidin channels; r=\$?; echo; " +
+            "echo \"\$m E channels \$r\" || exit 1; "
+        val fds = "echo \"\$m B fds\" || exit 1; timeout 7 pidin fds; r=\$?; echo; echo \"\$m E fds \$r\" || exit 1; "
+        val done = "echo \"\$m DONE\""
+        assertEquals("m=IPCD-$NONCE; $threads$channels$fds$done", RemoteScript.build(NONCE, 30, fds = true))
+        assertEquals("m=IPCD-$NONCE; $threads$channels$done", RemoteScript.build(NONCE, 30, fds = false))
+    }
+
+    @Test
+    fun timeoutOnTheTarget() {
+        assertEquals(7, RemoteScript.remoteTimeout(30))
+        assertEquals(1, RemoteScript.remoteTimeout(5))
+        assertEquals(150, RemoteScript.remoteTimeout(600))
+        assertTrue("timeout 150 pidin channels;" in RemoteScript.build(NONCE, 600, fds = true))
+    }
+
+    @Test
+    fun onlyPrintableAsciiWithoutSingleQuotes() {
+        for (fds in listOf(true, false)) {
+            val command = RemoteScript.build(NONCE, 30, fds)
+            assertTrue(command.startsWith("m=IPCD-$NONCE;"))
+            assertTrue(command.all { it in ' '..'~' }, command)
+            assertTrue('\'' !in command)
+        }
+    }
+
+    @Test
+    fun invalidNonce() {
+        for (nonce in listOf("", "0123456789abcdef", NONCE.uppercase(), NONCE.dropLast(1) + ";", NONCE + "0")) {
+            assertFailsWith<IllegalArgumentException>(nonce) { RemoteScript.build(nonce, 30, fds = true) }
+        }
+        assertFailsWith<IllegalArgumentException> { RemoteScript.build(NONCE, 0, fds = true) }
+    }
+
+    @Test
+    fun newNonces() {
+        val nonces = List(100) { RemoteScript.nonce() }
+        assertTrue(nonces.all { Regex("[0-9a-f]{32}").matches(it) }, "$nonces")
+        assertEquals(nonces.size, nonces.toSet().size)
+    }
+
+    private companion object {
+        const val NONCE = "0123456789abcdef0123456789abcdef"
+    }
+}

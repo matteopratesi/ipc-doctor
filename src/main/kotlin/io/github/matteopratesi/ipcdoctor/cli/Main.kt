@@ -5,6 +5,7 @@ import com.github.ajalt.clikt.core.CliktError
 import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.core.CoreNoOpCliktCommand
 import com.github.ajalt.clikt.core.PrintHelpMessage
+import com.github.ajalt.clikt.core.ProgramResult
 import com.github.ajalt.clikt.core.context
 import com.github.ajalt.clikt.core.parse
 import com.github.ajalt.clikt.core.subcommands
@@ -16,17 +17,22 @@ import kotlin.system.exitProcess
 internal const val PROGRAM = "ipcdoctor"
 internal const val EXIT_OK = 0
 
+// The check command found a deadlock, and nothing failed.
+internal const val EXIT_DEADLOCK = 1
+
 // Any error. 1 is kept for the check command: a deadlock was found.
 internal const val EXIT_ERROR = 2
 
+internal const val OUT_OF_MEMORY = "out of memory"
+
 // A constant, so that printing it does not build a string.
-private const val OUT_OF_MEMORY = "$PROGRAM: out of memory"
+private const val OUT_OF_MEMORY_LINE = "$PROGRAM: $OUT_OF_MEMORY"
 
 fun main(args: Array<String>) {
     // A JVM that dies of an exception exits with 1, which would read as a deadlock found.
     Thread.setDefaultUncaughtExceptionHandler { _, e ->
         if (e is OutOfMemoryError) {
-            System.err.println(OUT_OF_MEMORY)
+            System.err.println(OUT_OF_MEMORY_LINE)
         } else {
             System.err.println("$PROGRAM: internal error: $e")
             System.err.print(e.stackTraceToString())
@@ -37,9 +43,16 @@ fun main(args: Array<String>) {
     exitProcess(run(args, out, System.err))
 }
 
+/** What the check command takes from the machine. Tests replace it. */
+internal class Host(
+    val sshProgram: String = "ssh",
+    val pause: (Long) -> Unit = Thread::sleep,
+    val onShutdown: (() -> Unit) -> Unit = { Runtime.getRuntime().addShutdownHook(Thread(it)) },
+)
+
 /** Runs the command line [args] and returns the exit status. Writes only to [out] and [err]. */
-internal fun run(args: Array<String>, out: PrintStream, err: PrintStream): Int {
-    val command = IpcDoctor().subcommands(SnapshotCommand(out))
+internal fun run(args: Array<String>, out: PrintStream, err: PrintStream, host: Host = Host()): Int {
+    val command = IpcDoctor().subcommands(SnapshotCommand(out), CheckCommand(out, host))
     command.context {
         echoMessage = { _, message, newline, toErr ->
             val stream = if (toErr) err else out
@@ -50,6 +63,9 @@ internal fun run(args: Array<String>, out: PrintStream, err: PrintStream): Int {
     val status = try {
         command.parse(args)
         EXIT_OK
+    } catch (e: ProgramResult) {
+        // Thrown only by the commands, with the status they mean.
+        e.statusCode
     } catch (e: CliktError) {
         // Clikt answers a missing command with the help and status 0: here it is a usage error.
         val usageError = e is PrintHelpMessage && e.error
