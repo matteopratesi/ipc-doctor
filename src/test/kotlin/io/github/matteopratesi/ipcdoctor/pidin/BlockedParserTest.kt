@@ -74,19 +74,31 @@ class BlockedParserTest {
     fun mutexEndingWithThePidNotCutHasNoTid() {
         assertWarns(Wait.OnMutex("0x10", 1127221), BlockedParser.parse("MUTEX", "(0x10) 1127221", cut = false))
         assertWarns(Wait.OnMutex("0x10", 1127221), BlockedParser.parse("MUTEX", "(0x10) 1127221-", cut = true))
-        assertWarns(Wait.OnMutex("0x10", 12), BlockedParser.parse("MUTEX", "(0x10) self(12)-", cut = true))
         assertWarns(Wait.OnMutex("0x10", 12), BlockedParser.parse("MUTEX", "(0x10) self(12)", cut = false))
     }
 
     @Test
-    fun mutexOwnerNameEndingACutValueGivesNoPid() {
-        // The name may go on: abcdefghijklmnopqrstuvwxy(1)worker(12)-03 #0, whose owner is 12.
-        for (owner in listOf("self(12)", "abcdefghijklmnopqrstuvwxy(1)")) {
+    fun mutexOwnerNameInACutValueGivesNoPid() {
+        // A name may hold spaces, parentheses and dashes: srv(1)- may be the start of srv(1)-x(12)-03 #0,
+        // whose owner is 12. In a value that may be cut, nothing shows where the name ends.
+        val owners = listOf(
+            "self(12)",
+            "abcdefghijklmnopqrstuvwxy(1)",
+            "srv(1)-",
+            "self(7000086)-0",
+            "self(7000086)-03 #0",
+        )
+        for (owner in owners) {
             assertEquals(
                 Blocked(Wait.OnMutex("0x10"), "MUTEX owner pid may be cut"),
                 BlockedParser.parse("MUTEX", "(0x10) $owner", cut = true),
             )
         }
+        // Not cut, the name ends at the last "(pid)-".
+        assertClean(
+            Wait.OnMutex("0x10", 12, 3, 0),
+            BlockedParser.parse("MUTEX", "(0x10) srv(1)-x(12)-03 #0", cut = false),
+        )
     }
 
     @Test
@@ -111,14 +123,6 @@ class BlockedParserTest {
         assertClean(
             Wait.OnProcess(REPLY, 49157, "devc-ser8250", ConnId(0, false), 1, ConnId(3, true)),
             BlockedParser.parse("REPLY", "devc-ser8250(49157) 0-1-3s", cut = false),
-        )
-    }
-
-    @Test
-    fun replyVerboseCutDropsTheScoid() {
-        assertClean(
-            Wait.OnProcess(REPLY, 11272214, "config-srv", ConnId(2, true), 1),
-            BlockedParser.parse("REPLY", "config-srv(11272214) 2s-1-15", cut = true),
         )
     }
 
@@ -151,15 +155,28 @@ class BlockedParserTest {
     }
 
     @Test
-    fun namedPidEndingACutValueIsNotRead() {
-        // The value may go on: abcdefghijklmnopqrstuvwxy(1)worker(12), whose pid is 12.
-        for (state in listOf("SEND", "REPLY")) {
-            for (value in listOf("abcdefghijklmnopqrstuvwxy(1)", "abcdefghijklmnopqrstuvwxy(1)worke", "srv(12)")) {
+    fun namedPidInACutValueIsNotRead() {
+        // A name may hold spaces, parentheses and dashes: srv(1) worker may be the start of
+        // srv(1) worker(12) 2s-1-1s, whose pid is 12. In a value that may be cut, nothing shows where the name ends.
+        val values = listOf(
+            "abcdefghijklmnopqrstuvwxy(1)",
+            "abcdefghijklmnopqrstuvwxy(1)worke",
+            "srv(12)",
+            "srv(1) worker",
+            "srv(12) 1s-1",
+            "config-srv(11272214) 2s-1-15",
+            "procnto(1) 0s-1-25s",
+        )
+        for (state in listOf("REPLY", "SEND")) {
+            for (value in values) {
                 assertEquals(Blocked(null, "$state value may be cut"), BlockedParser.parse(state, value, cut = true))
             }
         }
-        // A space and more text after the ")" show that the value goes on after the pid.
-        assertWarns(Wait.OnProcess(REPLY, 12, "srv"), BlockedParser.parse("REPLY", "srv(12) 1s-1", cut = true))
+        // Not cut, the name ends at the last "(pid)".
+        assertClean(
+            Wait.OnProcess(REPLY, 12, "srv(1) worker", ConnId(2, true), 1, ConnId(1, true)),
+            BlockedParser.parse("REPLY", "srv(1) worker(12) 2s-1-1s", cut = false),
+        )
         assertClean(
             Wait.OnProcess(REPLY, 1, "abcdefghijklmnopqrstuvwxy"),
             BlockedParser.parse("REPLY", "abcdefghijklmnopqrstuvwxy(1)", cut = false),
@@ -266,21 +283,18 @@ class BlockedParserTest {
         }
         // The values reach every rule for cut values, and checkCut sees every kind of wait read from one.
         assertEquals(CUT_WARNINGS, cutWarnings.filter { "may be cut" in it }.toSet())
-        assertEquals(setOf(Wait.OnProcess::class, Wait.OnMutex::class, Wait.OnSync::class), cutWaits)
+        assertEquals(setOf(Wait.OnMutex::class, Wait.OnSync::class), cutWaits)
     }
 
-    // A value that may be cut never gives the number it ends with: a bare number or address, a pid
-    // in a parenthesis left open or not followed by a space or a "-", a tid not followed by a space,
-    // a scoid without its "s", a count.
+    // A value that may be cut never gives the number it ends with: a bare number or address, a tid
+    // not followed by a space, a count. Nor does it give a pid after a name, which may go on: only
+    // a MUTEX owner pid without a name, followed by a "-", is read.
     private fun checkCut(value: String, blocked: Blocked) {
         val wait = blocked.wait
-        assertTrue(wait !is Wait.OnChannel && wait !is Wait.OnThread, "'$value'")
+        assertTrue(wait !is Wait.OnChannel && wait !is Wait.OnThread && wait !is Wait.OnProcess, "'$value'")
         if (wait is Wait.OnSync) assertTrue(value.endsWith(")"), "'$value'")
-        if (wait is Wait.OnProcess) assertTrue(value.lastIndexOf('(') < value.lastIndexOf(')'), "'$value'")
-        if (wait is Wait.OnProcess) assertTrue(Regex("""\(0*${wait.pid}\) .""").containsMatchIn(value), "'$value'")
         val owner = (wait as? Wait.OnMutex)?.ownerPid
-        if (owner != null) assertTrue(Regex("""(^|\D)0*$owner\)?-""").containsMatchIn(value), "MUTEX '$value'")
-        if (wait is Wait.OnProcess && wait.scoid != null) assertTrue(value.endsWith("s"), "'$value'")
+        if (owner != null) assertTrue(Regex("""^\(0x[0-9a-fA-F]+\) +0*$owner-""").containsMatchIn(value), "'$value'")
         if (wait is Wait.OnMutex && wait.ownerTid != null) assertTrue(" #" in value, "MUTEX '$value'")
         if (wait is Wait.OnMutex) assertEquals(null, wait.count, "MUTEX '$value'")
     }

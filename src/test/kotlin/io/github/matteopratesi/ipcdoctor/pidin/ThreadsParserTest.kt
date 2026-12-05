@@ -63,13 +63,19 @@ class ThreadsParserTest {
         val stripped = parse(text(SAMPLE.map { it.trimEnd(' ') }))
         assertEquals(SourceStatus.OK, stripped.status)
         assertEquals(summary(padded), summary(stripped))
-        // Each line now ends with its value, which may be cut: the chid and the scoid.
-        assertEquals(listOf("threads.txt:2: RECEIVE value may be cut: '1'"), stripped.warnings)
+        // Each line now ends with its value, which may be cut: the chid, and the name before the pid.
+        assertEquals(
+            listOf(
+                "threads.txt:2: RECEIVE value may be cut: '1'",
+                "threads.txt:3: REPLY value may be cut: 'audio-srv(6508566) 1s-1-1'",
+            ),
+            stripped.warnings,
+        )
         assertEquals(Wait.OnChannel(1), padded.thread(1, 1).wait)
         assertEquals(null, stripped.thread(1, 1).wait)
         val wait = Wait.OnProcess(REPLY, 6508566, "audio-srv", ConnId(1, true), 1, ConnId(1, false))
         assertEquals(wait, padded.thread(6541336, 1).wait)
-        assertEquals(wait.copy(scoid = null), stripped.thread(6541336, 1).wait)
+        assertEquals(null, stripped.thread(6541336, 1).wait)
         assertEquals(Wait.OnMutex("0x560d0cb010", 7000086, 3), stripped.thread(7000086, 2).wait)
     }
 
@@ -342,6 +348,8 @@ class ThreadsParserTest {
         // As `head -c` leaves it: the line is shorter than the header and ends with the cut value.
         val reply = line(6508566, 1, "audio-srv", "rx-0", "REPLY", "6524951")
         val mutex = line(7000086, 2, "mutex-demo", "worker-ab", "MUTEX", "(0x560d0cb010) 7000086-03 #0")
+        // The owner is 12: its name, srv(1)-worker, holds a pid of its own.
+        val named = line(7000086, 2, "mutex-demo", "worker-ab", "MUTEX", "(0x560d0cb010) srv(1)-worker(12)-03 #0")
         val cases = listOf(
             Triple(reply.take(74), null, "REPLY value may be cut: '652495'"),
             Triple(
@@ -350,6 +358,11 @@ class ThreadsParserTest {
                 "MUTEX owner tid may be cut: '(0x560d0cb010) 7000086-0'",
             ),
             Triple(mutex.take(88), Wait.OnMutex("0x560d0cb010"), "MUTEX owner pid may be cut: '(0x560d0cb010) 70000'"),
+            Triple(
+                named.take(90),
+                Wait.OnMutex("0x560d0cb010"),
+                "MUTEX owner pid may be cut: '(0x560d0cb010) srv(1)-'",
+            ),
         )
         for ((cut, wait, warning) in cases) {
             val parsed = parse(text(listOf(HEADER, PROCNTO, cut)).removeSuffix("\n"))
@@ -368,17 +381,21 @@ class ThreadsParserTest {
         assertTrue(cut.length > HEADER.length)
         val parsed = parse(text(listOf(HEADER, PROCNTO, cut)).removeSuffix("\n"))
         assertEquals(SourceStatus.OK, parsed.status)
-        assertEquals(Wait.OnMutex("0x560d0cb010", 7000086), parsed.thread(7000086, 2).wait)
+        assertEquals(Wait.OnMutex("0x560d0cb010"), parsed.thread(7000086, 2).wait)
         assertEquals(
-            listOf("threads.txt:3: MUTEX owner tid may be cut: '(0x560d0cb010) self(7000086)-0'"),
+            listOf("threads.txt:3: MUTEX owner pid may be cut: '(0x560d0cb010) self(7000086)-0'"),
             parsed.warnings,
         )
-        // The whole line: read whole in the middle of the file, without its count at the end without a line end.
+        // The whole line is read whole in the middle of the file. At the end without a line end the
+        // name of the owner may go on, so no owner is read.
         val whole = Wait.OnMutex("0x560d0cb010", 7000086, 3, 0)
         assertEquals(whole, parse(text(listOf(HEADER, mutex, PROCNTO))).thread(7000086, 2).wait)
         val last = parse(text(listOf(HEADER, PROCNTO, mutex)).removeSuffix("\n"))
-        assertEquals(whole.copy(count = null), last.thread(7000086, 2).wait)
-        assertEquals(emptyList(), last.warnings)
+        assertEquals(Wait.OnMutex("0x560d0cb010"), last.thread(7000086, 2).wait)
+        assertEquals(
+            listOf("threads.txt:3: MUTEX owner pid may be cut: '(0x560d0cb010) self(7000086)-03 #0'"),
+            last.warnings,
+        )
         // A last line without a value reads the same without its line end.
         assertEquals(parse(text(SAMPLE)), parse(text(SAMPLE).removeSuffix("\n")))
     }

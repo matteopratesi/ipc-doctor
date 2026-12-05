@@ -52,27 +52,20 @@ object BlockedParser {
         val namedThen = NAMED_THEN.matchEntire(value)
         return when {
             pid != null -> Blocked(Wait.OnProcess(kind, pid))
-            cut && pidMayBeCut(value, named, namedThen) -> mayBeCut(kind.name)
-            verbose != null -> verbose(kind, verbose, cut)
+            // A name may hold spaces, parentheses and dashes: in a value that may be cut, nothing shows
+            // where it ends, so the pid after it may belong to a longer name.
+            cut && '(' in value -> mayBeCut(kind.name)
+            verbose != null -> verbose(kind, verbose)
             named != null -> named(kind, named, null)
             namedThen != null -> named(kind, namedThen, "${kind.name} value has more text after the pid")
             else -> unknown(kind.name)
         }
     }
 
-    // In a value that may be cut, a parenthesis left open lost the pid, and "name(pid)" may be the
-    // start of a longer name: only a space and more text after the ")" show that the pid is complete.
-    private fun pidMayBeCut(value: String, named: MatchResult?, namedThen: MatchResult?): Boolean {
-        val rest = namedThen?.text("rest").orEmpty()
-        val goesOn = rest.startsWith(' ') && rest.isNotBlank()
-        return value.lastIndexOf('(') > value.lastIndexOf(')') || named != null || (namedThen != null && !goesOn)
-    }
-
-    private fun verbose(kind: Wait.OnProcess.Kind, match: MatchResult, cut: Boolean): Blocked {
+    private fun verbose(kind: Wait.OnProcess.Kind, match: MatchResult): Blocked {
         val pid = match.int("pid")
-        // A cut value without the final "s" may have lost digits of the scoid.
-        val scoid = if (cut && match.text("scoidSide").isNullOrEmpty()) null else connId(match, "scoid", "scoidSide")
         val coid = connId(match, "coid", "coidSide")
+        val scoid = connId(match, "scoid", "scoidSide")
         return if (pid == null) {
             unknown(kind.name)
         } else {
@@ -135,11 +128,11 @@ private object MutexValue {
         val full = OWNER.matchEntire(text)
         val pidOnly = PID_ONLY.matchEntire(text)
         return when {
+            // In a value that may be cut, nothing shows where a name ends, nor that digits at the end
+            // are a whole pid. Without a name, a "-" after the pid shows that it is whole.
+            cut && ('(' in text || DIGITS.matches(text)) -> Owner(warning = "MUTEX owner pid may be cut")
             full != null -> full(full, cut)
-            // "name(pid)" may be the start of a longer name, unless a "-" follows it.
-            pidOnly != null && cut && !text.endsWith('-') -> Owner(warning = "MUTEX owner pid may be cut")
             pidOnly != null -> withoutTid(pidOnly.int("npid") ?: pidOnly.int("pid"))
-            DIGITS.matches(text) && cut -> Owner(warning = "MUTEX owner pid may be cut")
             DIGITS.matches(text) -> withoutTid(text.toIntOrNull())
             else -> Owner(warning = NOT_UNDERSTOOD)
         }
