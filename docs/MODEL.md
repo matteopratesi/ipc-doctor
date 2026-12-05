@@ -62,7 +62,7 @@ The channel of a SEND, for rule 10:
 
 1. With `-v` the Blocked value gives it.
 2. Otherwise the channels of `P` with a message in `SendQ`, if `pidin channels` was read and none of its lines was left out. With none, the channel is not known.
-3. If `pidin fds` was read and the process of `t` is connected to channels of `P`, each with a known chid, only those channels are kept, unless none is left.
+3. If `pidin fds` was read, none of its lines was left out, and the process of `t` is connected to channels of `P`, each with a known chid, only those channels are kept, unless none is left.
 4. A thread of `P` in RECEIVE is on the channel if the channel is not known, if the channel of the thread is not known, or if it is among those kept.
 
 The channel of a REPLY comes the same way from `ReplyQ`. It is only shown in the output, and only when one channel is left.

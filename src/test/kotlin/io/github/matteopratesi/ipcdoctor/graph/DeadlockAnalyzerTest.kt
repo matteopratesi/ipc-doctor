@@ -211,6 +211,21 @@ class DeadlockAnalyzerTest {
     }
 
     @Test
+    fun fdsWithALineLeftOutDoNotNarrowTheChannelOfASend() {
+        // A thread of the server is in RECEIVE on channel 2. The connection of the client to it was left out.
+        val server = process(20, "server", reply(1, 10), receive(2, 2))
+            .copy(channels = listOf(channel(1, sendQ = 1), channel(2, sendQ = 1)))
+        val client = process(10, "client", send(1, 20)).copy(connections = listOf(connection(1, 20, 1)))
+        val partial = snapshot(client, server, fds = SourceStatus.PARTIAL)
+        assertEquals(open(RECEIVER_READY), WaitGraph.of(partial).outcome(10, 1))
+        assertEquals(emptyList(), DeadlockAnalyzer.analyze(partial).cycles)
+        // With every line read, the client is connected only to channel 1: the two waits are a cycle.
+        val whole = snapshot(client, server)
+        assertTrue(WaitGraph.of(whole).outcome(10, 1) is Outcome.ToProcess)
+        assertEquals(1, DeadlockAnalyzer.analyze(whole).cycles.size)
+    }
+
+    @Test
     fun sendToItsOwnChannel() {
         val alone = WaitGraph.of(snapshot(process(10, "a", send(1, 10, chid = 1))))
         assertEquals(to(alone, 10, 1), alone.outcome(10, 1))

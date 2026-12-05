@@ -273,6 +273,7 @@ internal class Rules(private val index: ThreadIndex, private val channels: Chann
  * The channel of a SEND or a REPLY when the thread list does not give it: the channels of the
  * server with messages in the queue, narrowed to those that the client process is connected to.
  * Queues from a `pidin channels` with a line left out narrow nothing: the line may be the channel.
+ * The same holds for the connections of a `pidin fds` with a line left out.
  * Results are kept per client process and server, so that the work stays linear.
  */
 class ChannelCandidates internal constructor(private val index: ThreadIndex) {
@@ -355,12 +356,13 @@ class ChannelCandidates internal constructor(private val index: ThreadIndex) {
     private fun receivers(server: Int, chid: Int): Int = receivingOn[ThreadIndex.key(server, chid)] ?: 0
 
     // Server pid to the chids of the CHANNEL connections of [client]. A server with a connection
-    // whose chid is not known is left out: its connections narrow nothing.
+    // whose chid is not known is left out: its connections narrow nothing. None if a line of
+    // pidin fds was left out.
     private fun connections(client: Int): Map<Int, Set<Int>> = connected.getOrPut(client) {
         val chids = HashMap<Int, MutableSet<Int>>()
         val unknown = HashSet<Int>()
         val channels = processes[client].connections.filter { it.kind == Connection.Kind.CHANNEL }
-        for (connection in channels.takeIf { sources.fds in READABLE }.orEmpty()) {
+        for (connection in channels.takeIf { sources.fds == SourceStatus.OK }.orEmpty()) {
             val chid = connection.chid
             if (chid == null) {
                 unknown += connection.serverPid
@@ -370,9 +372,5 @@ class ChannelCandidates internal constructor(private val index: ThreadIndex) {
         }
         chids.keys.removeAll(unknown)
         chids
-    }
-
-    private companion object {
-        val READABLE = setOf(SourceStatus.OK, SourceStatus.PARTIAL)
     }
 }
