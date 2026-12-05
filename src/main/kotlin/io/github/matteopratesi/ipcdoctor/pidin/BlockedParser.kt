@@ -50,8 +50,11 @@ object BlockedParser {
         val verbose = VERBOSE.matchEntire(value)
         val named = NAMED.matchEntire(value)
         val namedThen = NAMED_THEN.matchEntire(value)
+        // Cut inside its last parenthesis: the pid is lost, and an earlier parenthesis does not hold it.
+        val open = cut && value.lastIndexOf('(') > value.lastIndexOf(')')
         return when {
             pid != null -> Blocked(Wait.OnProcess(kind, pid))
+            open -> mayBeCut(kind.name)
             verbose != null -> verbose(kind, verbose, cut)
             named != null -> named(kind, named, null)
             namedThen != null -> named(kind, namedThen, "${kind.name} value has more text after the pid")

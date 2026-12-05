@@ -124,6 +124,16 @@ class BlockedParserTest {
     }
 
     @Test
+    fun cutInsideTheLastParenthesisGivesNoPid() {
+        // Not the pid of an earlier parenthesis.
+        val value = "x(1)yyyyyyyyyyyyy(1127221400"
+        assertEquals(Blocked(null, "REPLY value may be cut"), BlockedParser.parse("REPLY", value, cut = true))
+        assertEquals(Blocked(null, "SEND value may be cut"), BlockedParser.parse("SEND", "srv(12) 1s-1 (", cut = true))
+        // Not cut: complete, with more text after the pid.
+        assertWarns(Wait.OnProcess(REPLY, 1, "x"), BlockedParser.parse("REPLY", value, cut = false))
+    }
+
+    @Test
     fun sendAndReplyWithPidOrName() {
         assertClean(Wait.OnProcess(SEND, 6508566), BlockedParser.parse("SEND", "6508566", cut = false))
         assertClean(Wait.OnProcess(REPLY, 12, "srv"), BlockedParser.parse("REPLY", "srv(12)", cut = false))
@@ -222,14 +232,14 @@ class BlockedParserTest {
         assertEquals(STATES.size * 2 * values.size, parsed)
     }
 
-    // A value that may be cut never gives the number it ends with: a bare number or address, a tid
-    // not followed by a space, a scoid without its "s".
+    // A value that may be cut never gives the number it ends with: a bare number or address, a pid
+    // in a parenthesis left open, a tid not followed by a space, a scoid without its "s".
     private fun checkCut(value: String, cut: Boolean, blocked: Blocked) {
         val wait = blocked.wait
         if (cut) {
             assertTrue(wait !is Wait.OnChannel && wait !is Wait.OnThread, "'$value'")
             if (wait is Wait.OnSync) assertTrue(value.endsWith(")"), "'$value'")
-            if (wait is Wait.OnProcess) assertTrue(value.any { it !in '0'..'9' }, "'$value'")
+            if (wait is Wait.OnProcess) assertTrue(value.lastIndexOf('(') < value.lastIndexOf(')'), "'$value'")
             if (wait is Wait.OnProcess && wait.scoid != null) assertTrue(value.endsWith("s"), "'$value'")
             if (wait is Wait.OnMutex && wait.ownerTid != null) assertTrue(" #" in value, "MUTEX '$value'")
         }
