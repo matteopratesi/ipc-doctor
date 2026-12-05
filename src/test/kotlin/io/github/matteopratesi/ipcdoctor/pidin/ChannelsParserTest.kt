@@ -140,6 +140,26 @@ class ChannelsParserTest {
     }
 
     @Test
+    fun lastLineCutAnywhereGivesNoIncompleteNumber() {
+        // More text follows each number that is read: a cut line gives none that is incomplete.
+        val lines = listOf(
+            HEADER,
+            thread(163853, 12, "system/bin/io-sock"),
+            channel("0000000a", "00001101", "10 11 12 13"),
+        )
+        val whole = parse(text(lines)).value.single()
+        for (last in 1 until lines.size) {
+            for (end in 0..lines[last].length) {
+                val cut = text(lines.take(last)) + lines[last].take(end)
+                for (process in parse(cut).value) {
+                    assertEquals(whole.pid, process.pid, cut)
+                    assertTrue(process.channels.all { it.copy(type = "-") == whole.channels.single() }, cut)
+                }
+            }
+        }
+    }
+
+    @Test
     fun headerMissingOrAlone() {
         val missing = parse(text(listOf(thread(5, 1, "bin/a"))))
         assertEquals(SourceStatus.ERROR, missing.status)

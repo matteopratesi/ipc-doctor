@@ -11,7 +11,8 @@ data class FdsProcess(val pid: Int, val path: String?, val connections: List<Con
  * Reads `pidin fds`: a line per process with pid and path, then a line per fd, starting with
  * a tab: fd, `s` for a side channel, server pid, and the rest. The server pid column moves
  * with the width of the pid, so fd lines are not read at fixed positions. The pid of a process
- * line ends under `pid` in the header, or starts the line when it is longer.
+ * line ends under `pid` in the header, or starts the line when it is longer. A last line without
+ * a line end may be cut: a pid or a chid that ends it is not read.
  */
 object FdsParser {
     private val HEADER = Regex("""\s*pid\s+name\s*""")
@@ -93,9 +94,12 @@ object FdsParser {
 
         private fun process(line: Line, match: MatchResult) {
             val pid = match.int("pid")
+            // A last line without a line end may be cut in the pid that ends it.
+            val cut = !line.terminated && match.groups["pid"]?.range?.last == line.text.lastIndex
             when {
                 pid == null -> drop(line, "pid out of range")
                 !aligned(match) -> drop(line, "not a process or fd line")
+                cut -> drop(line, "pid may be cut")
                 else -> add(pid, match.text("path")?.let { PidinText.utf8(PidinText.clean(it)) })
             }
         }
@@ -121,11 +125,16 @@ object FdsParser {
                 fd == null || serverPid == null -> drop(line, "number out of range")
                 rest.isEmpty() -> drop(line, "nothing after the server pid")
                 fd in process.connections -> drop(line, "fd ${fd.id}${if (fd.side) "s" else ""} already read")
-                else -> {
-                    process.connections[fd] = connection(fd, serverPid, rest)
-                    rows++
-                }
+                else -> addConnection(line, process, connection(fd, serverPid, rest))
             }
+        }
+
+        // A chid ends its line: in a last line without a line end it may be cut.
+        private fun addConnection(line: Line, process: ProcessRows, connection: Connection) {
+            val cut = !line.terminated && connection.chid != null
+            if (cut) warnings.add(line, "chid may be cut")
+            process.connections[connection.fd] = if (cut) connection.copy(chid = null) else connection
+            rows++
         }
 
         // A line that is not an fd line may be a process line of another process.

@@ -3,8 +3,12 @@ package io.github.matteopratesi.ipcdoctor.pidin
 
 import io.github.matteopratesi.ipcdoctor.model.SourceStatus
 
-/** A line of `pidin` output: its number from 1 and its text without the line end, one char per byte. */
-data class Line(val number: Int, val text: String)
+/**
+ * A line of `pidin` output: its number from 1 and its text without the line end, one char per byte.
+ *
+ * @property terminated false for a last line without a line end: the output may have been cut in it.
+ */
+data class Line(val number: Int, val text: String, val terminated: Boolean = true)
 
 /**
  * What a parser read from one source.
@@ -73,9 +77,21 @@ object PidinText {
     const val MAX_EXCERPT = 80
     private val PRINTABLE = ' '..'~'
 
-    /** Lines of [text], split on '\n', each without one '\r' at its end. */
-    fun lines(text: String): Sequence<Line> =
-        text.splitToSequence('\n').mapIndexed { index, line -> Line(index + 1, line.removeSuffix("\r")) }
+    /**
+     * Lines of [text], split on '\n', each without one '\r' at its end. The last line is not
+     * [Line.terminated] when [text] is not empty and does not end with '\n'.
+     */
+    fun lines(text: String): Sequence<Line> = sequence {
+        var number = 1
+        var start = 0
+        var end = text.indexOf('\n')
+        while (end >= 0) {
+            yield(Line(number++, text.substring(start, end).removeSuffix("\r")))
+            start = end + 1
+            end = text.indexOf('\n', start)
+        }
+        yield(Line(number, text.substring(start).removeSuffix("\r"), terminated = start == text.length))
+    }
 
     /**
      * The header, which is the first line that is not blank and must match [header], and the

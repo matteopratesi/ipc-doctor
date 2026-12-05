@@ -50,10 +50,9 @@ class ThreadsParserTest {
     }
 
     @Test
-    fun crlfAndMissingLastNewlineReadLikeLf() {
+    fun crlfReadsLikeLf() {
         val lf = text(SAMPLE)
         assertEquals(parse(lf), parse(lf.replace("\n", "\r\n")))
-        assertEquals(parse(lf), parse(lf.removeSuffix("\n")))
         assertEquals(SourceStatus.OK, parse(lf).status)
         assertEquals(SAMPLE.size - 1, parse(lf).rows)
     }
@@ -358,6 +357,30 @@ class ThreadsParserTest {
             assertEquals(wait, parsed.value.processes.last().threads.single().wait, cut)
             assertEquals(listOf("threads.txt:3: $warning"), parsed.warnings)
         }
+    }
+
+    @Test
+    fun lastLineWithoutALineEndMayBeCut() {
+        // Longer than the header, so not cut by pidin: only the missing line end shows that the file was cut.
+        val mutex = line(7000086, 2, "mutex-demo", "worker-ab", "MUTEX", "(0x560d0cb010) self(7000086)-03 #0")
+        val cut = mutex.take(98)
+        assertEquals("(0x560d0cb010) self(7000086)-0", cut.substring(HEADER.indexOf("Blocked")))
+        assertTrue(cut.length > HEADER.length)
+        val parsed = parse(text(listOf(HEADER, PROCNTO, cut)).removeSuffix("\n"))
+        assertEquals(SourceStatus.OK, parsed.status)
+        assertEquals(Wait.OnMutex("0x560d0cb010", 7000086), parsed.thread(7000086, 2).wait)
+        assertEquals(
+            listOf("threads.txt:3: MUTEX owner tid may be cut: '(0x560d0cb010) self(7000086)-0'"),
+            parsed.warnings,
+        )
+        // The whole line: read whole in the middle of the file, without its count at the end without a line end.
+        val whole = Wait.OnMutex("0x560d0cb010", 7000086, 3, 0)
+        assertEquals(whole, parse(text(listOf(HEADER, mutex, PROCNTO))).thread(7000086, 2).wait)
+        val last = parse(text(listOf(HEADER, PROCNTO, mutex)).removeSuffix("\n"))
+        assertEquals(whole.copy(count = null), last.thread(7000086, 2).wait)
+        assertEquals(emptyList(), last.warnings)
+        // A last line without a value reads the same without its line end.
+        assertEquals(parse(text(SAMPLE)), parse(text(SAMPLE).removeSuffix("\n")))
     }
 
     private fun parse(text: String) = ThreadsParser.parse(text, "threads.txt")

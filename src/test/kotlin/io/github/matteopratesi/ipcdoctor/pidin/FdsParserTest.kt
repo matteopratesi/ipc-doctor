@@ -208,6 +208,45 @@ class FdsParserTest {
     }
 
     @Test
+    fun lastLineWithoutALineEndMayBeCut() {
+        val chid = parse(text(listOf(HEADER, "       5 bin/a", "\t   0s      1 <procnto>:12")).dropLast(2))
+        assertEquals(SourceStatus.OK, chid.status)
+        val channel = Connection(ConnId(0, true), 1, CHANNEL, serverName = "procnto", raw = "<procnto>:1")
+        assertEquals(listOf(channel), chid.value.single().connections)
+        assertEquals(listOf("fds.txt:3: chid may be cut"), chid.warnings.map { it.substringBefore(": '") })
+        // A pid longer than its column, cut to the width of the column.
+        val pid = parse(text(listOf(HEADER, "       5 bin/a", FD, "112722145 tmp/ipcd/a".take(8))).removeSuffix("\n"))
+        assertEquals(SourceStatus.PARTIAL, pid.status)
+        assertEquals(listOf(5), pid.value.map { it.pid })
+        assertEquals(listOf("fds.txt:4: pid may be cut"), pid.warnings.map { it.substringBefore(": '") })
+    }
+
+    @Test
+    fun lastLineCutAnywhereGivesNoIncompleteNumber() {
+        val lines = listOf(
+            HEADER,
+            "112722145 tmp/ipcd/a",
+            "\t  12s 6508566 <audio-srv>:12",
+            "\t  13  6508566 rw    11276 /data/x",
+        )
+        val whole = parse(text(lines)).value.single()
+        for (last in 1 until lines.size) {
+            for (end in 0..lines[last].length) {
+                val cut = text(lines.take(last)) + lines[last].take(end)
+                for (process in parse(cut).value) {
+                    assertEquals(whole.pid, process.pid, cut)
+                    for (read in process.connections) {
+                        val connection = whole.connections.single { it.fd == read.fd }
+                        assertEquals(connection.serverPid, read.serverPid, cut)
+                        assertTrue(read.chid in listOf(null, connection.chid), cut)
+                        assertTrue(read.offset in listOf(null, connection.offset), cut)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     fun headerMissing() {
         val parsed = parse(text(listOf("       5 bin/a", "\t   0s      1 <procnto>:1")))
         assertEquals(SourceStatus.ERROR, parsed.status)
