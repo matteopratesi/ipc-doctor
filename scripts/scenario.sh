@@ -30,17 +30,23 @@ fail() {
   exit 1
 }
 
+# The remote shell has no pipefail: pidin output goes through a variable, so
+# that a pidin failure is not read as "no threads".
+
 # "name thread STATE" for every thread. Demo thread names have no spaces.
 states() {
-  pidin -F '%N %h %J' | awk 'NR > 1 { print $1, $2, $3 }'
+  out=$(pidin -F '%N %h %J') || return 1
+  printf '%s\n' "$out" | awk 'NR > 1 { print $1, $2, $3 }'
 }
 
 show() {
-  pidin -F '%a %b %N %h %J %B' | awk -v re="^($demos)\$" 'NR == 1 || $3 ~ re'
+  out=$(pidin -F '%a %b %N %h %J %B') || fail "pidin failed"
+  printf '%s\n' "$out" | awk -v re="^($demos)\$" 'NR == 1 || $3 ~ re'
 }
 
 running() {
-  states | awk -v re="^($demos)\$" '$1 ~ re { print $1 }' | sort -u
+  st=$(states) || return 1
+  printf '%s\n' "$st" | awk -v re="^($demos)\$" '$1 ~ re { print $1 }' | sort -u
 }
 
 start() {
@@ -63,7 +69,7 @@ wait_name() {
 wait_states() {
   n=0
   while :; do
-    now=$(states)
+    now=$(states) || fail "pidin failed"
     missing=
     for re in "$@"; do
       if ! printf '%s\n' "$now" | grep -Eqx "$re"; then
@@ -89,11 +95,13 @@ stop_demos() {
       slay -f -Q -s "SIG$sig" "$prog"
     done
     n=0
-    while [ -n "$(running)" ] && [ "$n" -lt 25 ]; do
+    while :; do
+      r=$(running) || fail "pidin failed"
+      [ -z "$r" ] && return 0
+      [ "$n" -lt 25 ] || break
       n=$((n + 1))
       sleep 0.2
     done
-    [ -z "$(running)" ] && return 0
   done
   show >&2
   fail "still running after SIGKILL; restart the VM"
