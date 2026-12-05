@@ -12,7 +12,7 @@ object SnapshotBuilder {
     fun build(raw: RawCapture, seq: Long = 0, takenAt: String? = null): Snapshot {
         val threadsFile = if (raw.threadsVerbose) CaptureDir.THREADS_VERBOSE else CaptureDir.THREADS
         val threads = parse(raw.threads, threadsFile, ThreadList(emptyList(), emptySet())) {
-            ThreadsParser.parse(it, threadsFile)
+            ThreadsParser.parse(it, threadsFile, raw.threadsVerbose)
         }
         val channels = parse(raw.channels, CaptureDir.CHANNELS, emptyList()) {
             ChannelsParser.parse(it, CaptureDir.CHANNELS)

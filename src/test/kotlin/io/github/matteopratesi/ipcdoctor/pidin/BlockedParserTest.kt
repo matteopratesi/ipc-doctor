@@ -102,6 +102,24 @@ class BlockedParserTest {
     }
 
     @Test
+    fun mutexOwnerWithoutANameInACutVerboseValueGivesNoPid() {
+        // With -v every owner has a name, and a name may start like a pid: 123-3worker(12)-03 #0.
+        for (owner in listOf("123-3", "123-", "123-03 #", "123-03 #0")) {
+            assertEquals(
+                Blocked(Wait.OnMutex("0x10"), "MUTEX owner pid may be cut"),
+                BlockedParser.parse("MUTEX", "(0x10) $owner", cut = true, verbose = true),
+            )
+        }
+        // Without -v pidin prints no name: the "-" shows that the pid is whole.
+        assertWarns(Wait.OnMutex("0x10", 123), BlockedParser.parse("MUTEX", "(0x10) 123-3", cut = true))
+        // Not cut, -v changes nothing.
+        assertClean(
+            Wait.OnMutex("0x10", 123, 3, 0),
+            BlockedParser.parse("MUTEX", "(0x10) 123-03 #0", cut = false, verbose = true),
+        )
+    }
+
+    @Test
     fun mutexAddressAlone() {
         assertClean(Wait.OnMutex("0x560d0cb010"), BlockedParser.parse("MUTEX", "(0x560d0cb010)", cut = false))
     }
@@ -275,10 +293,12 @@ class BlockedParserTest {
         for (state in STATES) {
             for (value in values) {
                 BlockedParser.parse(state, value, cut = false)
-                val blocked = BlockedParser.parse(state, value, cut = true)
-                checkCut(value, blocked)
-                cutWarnings += listOfNotNull(blocked.warning)
-                cutWaits += listOfNotNull(blocked.wait?.let { it::class })
+                for (verbose in listOf(false, true)) {
+                    val blocked = BlockedParser.parse(state, value, cut = true, verbose = verbose)
+                    checkCut(value, verbose, blocked)
+                    cutWarnings += listOfNotNull(blocked.warning)
+                    cutWaits += listOfNotNull(blocked.wait?.let { it::class })
+                }
             }
         }
         // The values reach every rule for cut values, and checkCut sees every kind of wait read from one.
@@ -288,13 +308,17 @@ class BlockedParserTest {
 
     // A value that may be cut never gives the number it ends with: a bare number or address, a tid
     // not followed by a space, a count. Nor does it give a pid after a name, which may go on: only
-    // a MUTEX owner pid without a name, followed by a "-", is read.
-    private fun checkCut(value: String, blocked: Blocked) {
+    // a MUTEX owner pid without a name, followed by a "-", is read, and not with -v, where every
+    // owner has a name.
+    private fun checkCut(value: String, verbose: Boolean, blocked: Blocked) {
         val wait = blocked.wait
         assertTrue(wait !is Wait.OnChannel && wait !is Wait.OnThread && wait !is Wait.OnProcess, "'$value'")
         if (wait is Wait.OnSync) assertTrue(value.endsWith(")"), "'$value'")
         val owner = (wait as? Wait.OnMutex)?.ownerPid
-        if (owner != null) assertTrue(Regex("""^\(0x[0-9a-fA-F]+\) +0*$owner-""").containsMatchIn(value), "'$value'")
+        if (owner != null) {
+            val bare = Regex("""^\(0x[0-9a-fA-F]+\) +0*$owner-""").containsMatchIn(value)
+            assertTrue(!verbose && bare, "'$value' verbose=$verbose")
+        }
         if (wait is Wait.OnMutex && wait.ownerTid != null) assertTrue(" #" in value, "MUTEX '$value'")
         if (wait is Wait.OnMutex) assertEquals(null, wait.count, "MUTEX '$value'")
     }

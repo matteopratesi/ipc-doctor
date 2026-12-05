@@ -43,10 +43,13 @@ object ThreadsParser {
         "???",
     )
 
-    fun parse(text: String, source: String): Parsed<ThreadList> {
+    /** [verbose] is true for the output of `pidin -v`. */
+    fun parse(text: String, source: String, verbose: Boolean = false): Parsed<ThreadList> {
         val warnings = Warnings(source)
         val body = PidinText.body(text, HEADER, warnings)
-        val reader = body?.let { b -> Reader(Columns(b.header.text), warnings).also { r -> b.lines.forEach(r::read) } }
+        val reader = body?.let { b ->
+            Reader(Columns(b.header.text), warnings, verbose).also { r -> b.lines.forEach(r::read) }
+        }
         val list = reader?.result() ?: ThreadList(emptyList(), emptySet())
         return PidinText.parsed(body, list, reader?.rows ?: 0, warnings)
     }
@@ -64,7 +67,7 @@ object ThreadsParser {
         val padded = header.endsWith(' ')
     }
 
-    private class Reader(private val columns: Columns, private val warnings: Warnings) {
+    private class Reader(private val columns: Columns, private val warnings: Warnings, private val verbose: Boolean) {
         private val processes = LinkedHashMap<Int, ProcessRows>()
         private val partialPids = LinkedHashSet<Int>()
         var rows = 0
@@ -113,7 +116,7 @@ object ThreadsParser {
             // a line end may have lost it too, whatever its length.
             val short = !text.endsWith(' ') && (!columns.padded || text.length <= columns.length + shift)
             val cut = short || !line.terminated
-            val parsed = BlockedParser.parse(state, PidinText.utf8(blocked), cut)
+            val parsed = BlockedParser.parse(state, PidinText.utf8(blocked), cut, verbose)
             parsed.warning?.let { warnings.add(line, it, blocked) }
             val name = field(text, columns.threadName + shift, columns.state + shift)
             val process = processes.getOrPut(pid) {

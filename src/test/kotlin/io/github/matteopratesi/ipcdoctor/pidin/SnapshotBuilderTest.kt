@@ -156,6 +156,22 @@ class SnapshotBuilderTest {
     }
 
     @Test
+    fun cutOwnerWithoutANameIsReadOnlyWithoutVerbose(@TempDir dir: Path) {
+        // With -v pidin names every owner, and a name may start with digits and "-": 123-3worker(12)-03 #0
+        // is owned by 12. Without -v it prints no name, so 123 is the pid.
+        val cut = thread(5, "five", state = "MUTEX", blocked = "(0x10) 123-3worker(12)-03 #0").take(80)
+        assertTrue(cut.endsWith("MUTEX          (0x10) 123-3"))
+        write(dir, CaptureDir.THREADS, listOf(THREADS_HEADER, cut))
+        write(dir, CaptureDir.THREADS_VERBOSE, listOf(THREADS_HEADER, cut))
+        val plain = SnapshotBuilder.build(CaptureDir.read(dir, preferVerbose = false))
+        val verbose = SnapshotBuilder.build(CaptureDir.read(dir))
+        assertEquals(Wait.OnMutex("0x10", 123), plain.processes.single().threads.single().wait)
+        assertEquals(listOf("threads.txt:2: MUTEX owner tid may be cut: '(0x10) 123-3'"), plain.warnings)
+        assertEquals(Wait.OnMutex("0x10"), verbose.processes.single().threads.single().wait)
+        assertEquals(listOf("threads-v.txt:2: MUTEX owner pid may be cut: '(0x10) 123-3'"), verbose.warnings)
+    }
+
+    @Test
     fun verboseThreadsThatCannotBeReadAreNotReplaced(@TempDir dir: Path) {
         write(dir, CaptureDir.THREADS, listOf(THREADS_HEADER, thread(5, "five")))
         Files.createDirectory(dir.resolve(CaptureDir.THREADS_VERBOSE))

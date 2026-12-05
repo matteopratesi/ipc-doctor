@@ -25,20 +25,23 @@ object BlockedParser {
     private val NEEDS_VALUE = setOf(ThreadState.SEND, ThreadState.REPLY, ThreadState.MUTEX, ThreadState.JOIN)
     private val NUMBERED = setOf(ThreadState.RECEIVE, ThreadState.SEND, ThreadState.REPLY, ThreadState.JOIN)
 
-    /** [value] is the column without the spaces around it. [cut] is true when the value may have lost its end. */
-    fun parse(state: String, value: String, cut: Boolean): Blocked = when {
+    /**
+     * [value] is the column without the spaces around it. [cut] is true when the value may have lost its end.
+     * [verbose] is true for the output of `pidin -v`, which names every MUTEX owner.
+     */
+    fun parse(state: String, value: String, cut: Boolean, verbose: Boolean = false): Blocked = when {
         value.isEmpty() -> Blocked(null, if (state in NEEDS_VALUE) "$state without a value" else null)
         // A number that ends a value that may be cut may have lost digits.
         cut && state in NUMBERED && NUMBER.matches(value) -> mayBeCut(state)
-        else -> read(state, value, cut)
+        else -> read(state, value, cut, verbose)
     }
 
-    private fun read(state: String, value: String, cut: Boolean): Blocked = when (state) {
+    private fun read(state: String, value: String, cut: Boolean, verbose: Boolean): Blocked = when (state) {
         ThreadState.RECEIVE -> number(value)?.let { Blocked(Wait.OnChannel(it)) } ?: unknown(state)
         ThreadState.JOIN -> number(value)?.let { Blocked(Wait.OnThread(it)) } ?: unknown(state)
         ThreadState.SEND -> process(Wait.OnProcess.Kind.SEND, value, cut)
         ThreadState.REPLY -> process(Wait.OnProcess.Kind.REPLY, value, cut)
-        ThreadState.MUTEX -> MutexValue.parse(value, cut)
+        ThreadState.MUTEX -> MutexValue.parse(value, cut, verbose)
         ThreadState.CONDVAR -> sync(Wait.OnSync.Kind.CONDVAR, value, cut)
         ThreadState.SEM -> sync(Wait.OnSync.Kind.SEM, value, cut)
         else -> Blocked(null)
@@ -113,10 +116,10 @@ private object MutexValue {
     private val PID_ONLY = Regex("""(?:.*)\((?<npid>\d+)\)-?|(?<pid>\d+)-""", RegexOption.DOT_MATCHES_ALL)
     private val DIGITS = Regex("""\d+""")
 
-    fun parse(value: String, cut: Boolean): Blocked {
+    fun parse(value: String, cut: Boolean, verbose: Boolean): Blocked {
         val match = ADDRESS.matchEntire(value)
         val addr = match?.text("addr")?.lowercase()
-        val owner = match?.text("owner")?.let { owner(it, cut) } ?: Owner()
+        val owner = match?.text("owner")?.let { owner(it, cut, verbose) } ?: Owner()
         return if (addr == null) {
             Blocked(null, "MUTEX value not understood")
         } else {
@@ -124,13 +127,14 @@ private object MutexValue {
         }
     }
 
-    private fun owner(text: String, cut: Boolean): Owner {
+    private fun owner(text: String, cut: Boolean, verbose: Boolean): Owner {
         val full = OWNER.matchEntire(text)
         val pidOnly = PID_ONLY.matchEntire(text)
         return when {
             // In a value that may be cut, nothing shows where a name ends, nor that digits at the end
-            // are a whole pid. Without a name, a "-" after the pid shows that it is whole.
-            cut && ('(' in text || DIGITS.matches(text)) -> Owner(warning = "MUTEX owner pid may be cut")
+            // are a whole pid. Without a name, a "-" after the pid shows that it is whole; but with -v
+            // every owner has a name, and a name may start like a pid: 123-3worker(12)-03 #0.
+            cut && (verbose || '(' in text || DIGITS.matches(text)) -> Owner(warning = "MUTEX owner pid may be cut")
             full != null -> full(full, cut)
             pidOnly != null -> withoutTid(pidOnly.int("npid") ?: pidOnly.int("pid"))
             DIGITS.matches(text) -> withoutTid(text.toIntOrNull())
