@@ -272,6 +272,7 @@ internal class Rules(private val index: ThreadIndex, private val channels: Chann
 /**
  * The channel of a SEND or a REPLY when the thread list does not give it: the channels of the
  * server with messages in the queue, narrowed to those that the client process is connected to.
+ * Queues from a `pidin channels` with a line left out narrow nothing: the line may be the channel.
  * Results are kept per client process and server, so that the work stays linear.
  */
 class ChannelCandidates internal constructor(private val index: ThreadIndex) {
@@ -294,7 +295,7 @@ class ChannelCandidates internal constructor(private val index: ThreadIndex) {
     init {
         for ((p, process) in processes.withIndex()) {
             for (channel in process.channels) byChid.putIfAbsent(ThreadIndex.key(p, channel.chid), channel)
-            if (sources.channels in READABLE && process.channels.isNotEmpty()) {
+            if (sources.channels == SourceStatus.OK && process.channels.isNotEmpty()) {
                 sendBase[p] = process.channels.filter { it.sendQ > 0 }.map { it.chid }.toSet().ifEmpty { null }
                 replyBase[p] = process.channels.filter { it.replyQ > 0 }.map { it.chid }.toSet().ifEmpty { null }
             }
