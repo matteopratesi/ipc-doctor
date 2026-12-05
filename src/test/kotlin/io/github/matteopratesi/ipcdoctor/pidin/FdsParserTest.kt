@@ -103,7 +103,6 @@ class FdsParserTest {
                     "\t   2       1 <x>:a",
                     "\t   3       1 <x>:99999999999",
                     "\t   4       1 MP 99999999999999999999 /x",
-                    "\t   5       1",
                 ),
             ),
         )
@@ -112,7 +111,7 @@ class FdsParserTest {
         val channel = Connection(ConnId(1, false), 1, CHANNEL, serverName = "a>b", chid = 3, raw = "<a>b>:3")
         assertEquals(channel, connections[0])
         assertEquals(
-            listOf("<x>:a", "<x>:99999999999", "MP 99999999999999999999 /x", ""),
+            listOf("<x>:a", "<x>:99999999999", "MP 99999999999999999999 /x"),
             connections.drop(1).map { it.raw },
         )
         assertTrue(connections.drop(1).all { it == Connection(it.fd, 1, OTHER, raw = it.raw) })
@@ -166,13 +165,39 @@ class FdsParserTest {
     }
 
     @Test
-    fun fdLineIndentedWithSpaces() {
-        val parsed = parse(
-            text(listOf(HEADER, "       5 bin/a", "\t   0s      1 <procnto>:1", "      4       1 <procnto>:1")),
-        )
+    fun fdLineWithNothingAfterTheServerPid() {
+        val parsed = parse(text(listOf(HEADER, "       5 bin/a", "\t   4   6524951", "\t   5   6524951   ")))
         assertEquals(SourceStatus.PARTIAL, parsed.status)
+        assertEquals(emptyList(), parsed.value.single().connections)
+        assertEquals(
+            listOf("fds.txt:3: nothing after the server pid", "fds.txt:4: nothing after the server pid"),
+            parsed.warnings.map { it.substringBefore(": '") },
+        )
+    }
+
+    @Test
+    fun fdLineIndentedWithSpaces() {
+        // With one space before the server pid it looks like a process line, but its pid is not under the header.
+        val spaces = listOf("      4       1 <procnto>:1", "        3 6524951 <config-srv>:1")
+        val parsed = parse(text(listOf(HEADER, "       5 bin/a", FD) + spaces + "\t   1s      1 <procnto>:1"))
+        assertEquals(SourceStatus.PARTIAL, parsed.status)
+        assertEquals(listOf(5), parsed.value.map { it.pid })
         assertEquals(1, parsed.value.single().connections.size)
-        assertEquals(listOf("fds.txt:4: not a process or fd line"), parsed.warnings.map { it.substringBefore(": '") })
+        assertEquals(
+            listOf(
+                "fds.txt:4: not a process or fd line",
+                "fds.txt:5: not a process or fd line",
+                "fds.txt:6: fd line without a process line before it",
+            ),
+            parsed.warnings.map { it.substringBefore(": '") },
+        )
+    }
+
+    @Test
+    fun pidLongerThanItsColumn() {
+        val parsed = parse(text(listOf(HEADER, "112722145 tmp/ipcd/a", "\t   1s      1 <procnto>:1")))
+        assertEquals(SourceStatus.OK, parsed.status)
+        assertEquals(listOf(112722145), parsed.value.map { it.pid })
     }
 
     @Test
@@ -194,6 +219,7 @@ class FdsParserTest {
     private data class Expected(val kind: Connection.Kind, val mode: String?, val offset: Long?, val target: String?)
 
     private companion object {
+        const val FD = "\t   0s      1 <procnto>:1"
         val HEADER = "     pid name".padEnd(38)
 
         fun text(lines: List<String>): String = lines.joinToString("\n", postfix = "\n")

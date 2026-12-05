@@ -23,9 +23,9 @@ class LargeCaptureTest {
 
     @Test
     fun shortestLinesThatAreRead() {
-        // A process for each line of fds.txt.
+        // A process for each line of fds.txt: a pid under the pid of the header.
         Files.writeString(dir.resolve(CaptureDir.THREADS), head(CaptureDir.THREADS, 2))
-        write(CaptureDir.FDS, head(CaptureDir.FDS, 1)) { "${it + 1}\n" }
+        write(CaptureDir.FDS, head(CaptureDir.FDS, 1)) { "${(it + 1).toString().padStart(PID_WIDTH)}\n" }
         assertEquals(Exit(0, ""), ipcdoctor(HEAP))
     }
 
@@ -78,6 +78,7 @@ class LargeCaptureTest {
 
     private companion object {
         const val HEAP = "-Xmx256m"
+        const val PID_WIDTH = 8
         const val MAIN = "io.github.matteopratesi.ipcdoctor.cli.MainKt"
         val TESTDATA: String = System.getProperty("ipcd.testdata", "testdata/pidin")
     }

@@ -10,7 +10,8 @@ data class FdsProcess(val pid: Int, val path: String?, val connections: List<Con
 /**
  * Reads `pidin fds`: a line per process with pid and path, then a line per fd, starting with
  * a tab: fd, `s` for a side channel, server pid, and the rest. The server pid column moves
- * with the width of the pid, so nothing is read at fixed positions.
+ * with the width of the pid, so fd lines are not read at fixed positions. The pid of a process
+ * line ends under `pid` in the header, or starts the line when it is longer.
  */
 object FdsParser {
     private val HEADER = Regex("""\s*pid\s+name\s*""")
@@ -28,7 +29,7 @@ object FdsParser {
     fun parse(text: String, source: String): Parsed<List<FdsProcess>> {
         val warnings = Warnings(source)
         val body = PidinText.body(text, HEADER, warnings)
-        val reader = body?.let { b -> Reader(warnings).also { r -> b.lines.forEach(r::read) } }
+        val reader = body?.let { b -> Reader(b.header.text, warnings).also { r -> b.lines.forEach(r::read) } }
         return PidinText.parsed(body, reader?.result().orEmpty(), reader?.rows ?: 0, warnings)
     }
 
@@ -64,7 +65,8 @@ object FdsParser {
         )
     }
 
-    private class Reader(private val warnings: Warnings) {
+    private class Reader(header: String, private val warnings: Warnings) {
+        private val pidEnd = header.indexOf("pid") + "pid".length
         private val processes = LinkedHashMap<Int, ProcessRows>()
 
         // The process of the last process line; null after a line that could not be read.
@@ -91,27 +93,37 @@ object FdsParser {
 
         private fun process(line: Line, match: MatchResult) {
             val pid = match.int("pid")
-            if (pid == null) {
-                drop(line, "pid out of range")
-            } else {
-                val path = match.text("path")?.let { PidinText.utf8(PidinText.clean(it)) }?.takeIf { it.isNotEmpty() }
-                val process = processes.getOrPut(pid) { ProcessRows() }
-                if (process.path == null) process.path = path
-                current = process
-                rows++
+            when {
+                pid == null -> drop(line, "pid out of range")
+                !aligned(match) -> drop(line, "not a process or fd line")
+                else -> add(pid, match.text("path")?.let { PidinText.utf8(PidinText.clean(it)) })
             }
+        }
+
+        private fun add(pid: Int, path: String?) {
+            val process = processes.getOrPut(pid) { ProcessRows() }
+            if (process.path == null) process.path = path?.takeIf { it.isNotEmpty() }
+            current = process
+            rows++
+        }
+
+        // An fd line indented with spaces has its fd further right than the pid of the header.
+        private fun aligned(match: MatchResult): Boolean {
+            val digits = match.groups["pid"]?.range ?: return false
+            return digits.last + 1 == pidEnd || (digits.first == 0 && digits.last >= pidEnd)
         }
 
         private fun fd(line: Line, match: MatchResult) {
             val process = current
             val fd = match.int("fd")?.let { ConnId(it, match.text("side") == "s") }
             val serverPid = match.int("pid")
+            val rest = PidinText.utf8(PidinText.clean(match.text("rest").orEmpty()))
             when {
                 process == null -> drop(line, "fd line without a process line before it")
                 fd == null || serverPid == null -> drop(line, "number out of range")
+                rest.isEmpty() -> drop(line, "nothing after the server pid")
                 fd in process.connections -> drop(line, "fd ${fd.id}${if (fd.side) "s" else ""} already read")
                 else -> {
-                    val rest = PidinText.utf8(PidinText.clean(match.text("rest").orEmpty()))
                     process.connections[fd] = connection(fd, serverPid, rest)
                     rows++
                 }
