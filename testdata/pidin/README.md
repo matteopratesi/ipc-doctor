@@ -1,6 +1,6 @@
 # pidin captures
 
-Real `pidin` output from QNX OS 8.0, x86_64, QEMU image built with `mkqnximage`, user root. One directory per scenario in `demo/README.md`, plus `baseline-idle`.
+Real `pidin` output from QNX OS 8.0, x86_64, QEMU image built with `mkqnximage`, user root. One directory per scenario in `demo/README.md`, plus `baseline-idle` and `mutex-deadlock-long-pid`.
 
 | File | Command on the target |
 |---|---|
@@ -13,13 +13,15 @@ Real `pidin` output from QNX OS 8.0, x86_64, QEMU image built with `mkqnximage`,
 - One sample per directory. Each file comes from a separate `pidin` run: the `pidin` pid differs between files. In `baseline-idle` the `sshd-session` and `sh` pids differ too.
 - Captured with `scripts/capture.sh`, reduced with `scripts/reduce_capture.py`: header and whole process blocks, bytes unchanged. Kept: `procnto-smp-instr`, `pidin`, the demo processes, the processes a demo thread waits on and those that wait on a demo process.
 - `baseline-idle`: idle system, no demos, no `threads-v.txt`. Reduced with `--keep` for each of `procnto-smp-instr`, `pidin`, `devc-ser8250`, `ksh`, `random`, `pipe`, `io-sock`, `dhcpcd`, `sshd`, `sshd-session`, `sh`, to cover edge cases.
+- `mutex-deadlock-long-pid`: the mutex-deadlock scenario with 8-digit pids. Reduced with `--keep` for each of `procnto-smp-instr`, `pidin`, `mutex-demo`, `ksh`, `devc-ser8250`.
 
 ## threads.txt
 
 - One header line. Lines are 96 characters, padded with spaces.
 - The pid column is 8 characters wide. Pids reached 8 digits after many demo runs: the line then starts with a digit.
 - Blocked starts at column 69 and is 28 characters wide.
-- Without `-v`, a longer MUTEX value loses its end: with an 8-digit pid it shows `(0x4b05a42010) 11272214-03 #`. `%40B` shows the `#0`. Not in these files.
+- Without `-v`, a longer MUTEX value loses its end: with an 8-digit pid it shows `(0x4b05a42010) 11272214-03 #`. `%40B` shows the `#0`. In `mutex-deadlock-long-pid/threads.txt`.
+- A 28-character MUTEX value can be complete or cut: `(0x560d0cb010) 7000086-03 #0` has a 7-digit pid, `(0x4b05a42010) 11272214-03 #` an 8-digit one.
 - With `-v`, MUTEX is not cut: its lines are 102 characters with a 7-digit pid, 103 with an 8-digit pid.
 - Thread names are cut to 20 characters, keeping the end: `worker-ba-0123456789abcdefghij` shows as `0123456789abcdefghij`, `Entropy Collection Thread` as `py Collection Thread`. With `%40h` both show in full.
 - `-F` copies other characters: `"%a|%b|%N|%h|%J|%B"` puts `|` between the padded fields. `%40N` and `%40h` widen the columns.
@@ -32,10 +34,10 @@ Real `pidin` output from QNX OS 8.0, x86_64, QEMU image built with `mkqnximage`,
 | SEND | Server pid: `6508566` | `audio-srv(6508566) 1s-1-1s` |
 | MUTEX | `(0x560d0cb010) 7000086-03 #0` | `(0x560d0cb010) self(7000086)-03 #0` |
 | JOIN | tid: `2` | Same |
-| CONDVAR | `(0x3f5e40234c)` | Not captured |
-| SEM | `3f5e55f1d8` | Not captured |
+| CONDVAR | `(0x3f5e40234c)` | Same; seen in a full capture, not in these files |
+| SEM | `3f5e55f1d8` | Same; seen in a full capture, not in these files |
 
-- SEND and REPLY with `-v`: `name(pid) coid-chid-scoid`. A trailing `s` marks a side-channel coid or scoid.
+- SEND and REPLY with `-v`: `name(pid) coid-chid-scoid`. A trailing `s` marks a side-channel coid or scoid. A coid that is an ordinary fd has no `s`: ksh shows `devc-ser8250(49157) 0-1-3s`.
 - MUTEX: mutex address, owner `pid-tid` with the tid padded to two digits, then `#0` in every capture (meaning not checked). With `-v` the owner pid is `self(pid)` when it is the same process.
 - In the demo rows, `-v` changes Blocked only for SEND, REPLY and MUTEX. The line count does not change.
 - RECEIVE can have an empty Blocked: seen on `pipe` threads, in the default format and once with `-v`. Not in these files.

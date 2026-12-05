@@ -1,0 +1,53 @@
+     pid name                         
+       1 /proc/boot/procnto-smp-instr 
+	   0   65544 r-        0 /system/bin/sshd-session
+	   1   49157 rw        0 /dev/ser1
+	   2   65544 r-        0 /system/bin/random
+	   3   65544 r-        0 /system/bin/pipe
+	   4   65544 r-        0 /system/bin/devc-pty
+	   5   65544 r-        0 /system/bin/dumper
+	   6   65544 r-        0 /system/bin/io-sock
+	   7   65544 r-        0 /system/bin/sshd-auth
+	   8   65544 r-        0 /system/lib/dll/mods-phy.so
+	   9   65544 r-        0 /system/lib/dll/mods-pci.so
+	  10   65544 r-        0 /system/lib/dll/mods-usb.so
+	  11   65544 r-        0 /system/lib/libusbdci.so.2
+	  12   65544 r-        0 /system/lib/dll/devs-vtnet_pci.so
+	  13   65544 r-        0 /system/lib/dll/pam/pam_qnx.so
+	  14   65544 r-        0 /system/bin/timeout
+	  16   65544 r-        0 /system/bin/dhcpcd
+	  17   65544 r-        0 /system/bin/sshd
+	  18   65544 r-        0 /system/lib/libpam.so.2
+	  19   65544 r-        0 /system/bin/qconn
+	  20   65544 r-        0 /system/lib/libtracelog.so.1
+	  21   65544 r-        0 /system/bin/mqueue
+	  22   65544 r-        0 /system/bin/io-usb-otg
+	  23   65544 r-        0 /system/lib/dll/devu-hcd-uhci.so
+	  24   65544 r-        0 /system/lib/dll/devu-hcd-ehci.so
+	  25   65544 r-        0 /system/lib/dll/devu-hcd-xhci.so
+	  27   65544 r-        0 /data/var/tmp/ipcd/mutex-demo
+	   0s      1 <procnto>:1
+   49157 proc/boot/devc-ser8250       
+	   0       1 rw        0 /dev/text
+	   1       1 rw        0 /dev/text
+	   2       1 rw        0 /dev/text
+	   0s      1 <procnto>:1
+	   1s  49157 <devc-ser8250>:1
+	   2s      1 MP        0 /dev/ser1
+	   3s      1 MP        0 /dev/ser2
+   57351 proc/boot/ksh                
+	   0   49157 rw        0 /dev/ser1
+	   1   49157 rw        0 /dev/ser1
+	   2   49157 rw        0 /dev/ser1
+	  10   49157 rw        0 /dev/ser1
+	   0s      1 <procnto>:1
+11272214 tmp/ipcd/mutex-demo          
+	   0       1 r-        0 /dev/null
+	   1   65544 -w       32 /data/var/tmp/ipcd/mutex-demo.log
+	   2   65544 -w       32 /data/var/tmp/ipcd/mutex-demo.log
+	   0s      1 <procnto>:1
+11640855 proc/boot/pidin              
+	   0  143370 r-        0 (pipe)
+	   1   65544 -w    10246 /data/var/tmp/ipcd/capture-fds.txt
+	   2  143370 -w        0 (pipe)
+	   0s      1 <procnto>:1
