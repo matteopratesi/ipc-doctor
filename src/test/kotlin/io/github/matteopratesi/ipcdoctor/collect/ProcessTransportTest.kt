@@ -101,10 +101,20 @@ class ProcessTransportTest {
     @Test
     fun descendantThatKeepsTheOutputOpen() {
         val parent = script("orphan", "sleep 60 & echo \$! > \"$dir/child\"; exit 0")
+        val child = dir.resolve("child")
         try {
-            assertEquals(TransportResult.TimedOut(""), ProcessTransport(listOf("$parent")).run("x", LIMITS))
+            val start = System.nanoTime()
+            val result = ProcessTransport(listOf("$parent")).run("x", LIMITS)
+            val elapsed = System.nanoTime() - start
+            // If the parent exits while no read is in progress, the JDK closes the pipe: the run then
+            // ends at once, otherwise at the limit. Which one comes first is a race.
+            val ends = listOf(TransportResult.Exited(0, "", ""), TransportResult.TimedOut(""))
+            assertTrue(result in ends, "$result")
+            assertTrue(elapsed < TimeUnit.SECONDS.toNanos(LIMITS.timeoutSeconds + WAIT_SECONDS), "$elapsed")
         } finally {
-            ProcessHandle.of(pid("child")).ifPresent { it.destroyForcibly() }
+            // The transport does not stop the orphan.
+            val orphan = if (waitFor(child)) Files.readString(child).trim().toLongOrNull() else null
+            orphan?.let { ProcessHandle.of(it) }?.ifPresent { it.destroyForcibly() }
         }
         assertGone(pid("child"))
     }
