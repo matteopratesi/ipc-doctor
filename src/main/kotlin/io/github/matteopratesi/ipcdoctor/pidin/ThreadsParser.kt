@@ -2,6 +2,7 @@
 package io.github.matteopratesi.ipcdoctor.pidin
 
 import io.github.matteopratesi.ipcdoctor.model.ThreadInfo
+import io.github.matteopratesi.ipcdoctor.model.ThreadState
 
 /** A process of the thread list: the name in its first line read, and its threads in the order read. */
 data class ThreadsProcess(val pid: Int, val name: String, val threads: List<ThreadInfo>)
@@ -23,6 +24,24 @@ object ThreadsParser {
     private val START = Regex("""^ *(?<pid>\d+) +(?<tid>\d+) """)
     private val PID = Regex("""^ *(?<pid>\d+) """)
     private val STATE = Regex("""[A-Z0-9_?]+""")
+
+    /** The states seen in `pidin` output. None is the start of another, so one that ends a line is whole. */
+    internal val WHOLE_STATES = setOf(
+        ThreadState.RECEIVE,
+        ThreadState.SEND,
+        ThreadState.REPLY,
+        ThreadState.MUTEX,
+        ThreadState.CONDVAR,
+        ThreadState.SEM,
+        ThreadState.JOIN,
+        "INTR",
+        "NANOSLEEP",
+        "READY",
+        "RUNNING",
+        "SIGSUSPEND",
+        "SIGWAITINFO",
+        "???",
+    )
 
     fun parse(text: String, source: String): Parsed<ThreadList> {
         val warnings = Warnings(source)
@@ -73,13 +92,17 @@ object ThreadsParser {
         )
 
         private fun fields(line: Line, pid: Int, tid: Int, shift: Int) {
-            val state = PidinText.clean(slice(line.text, columns.state + shift, columns.blocked + shift))
-            if (shift < 0 || !aligned(line.text, shift) || !STATE.matches(state)) {
-                drop(line, pid, "columns do not match the header")
-            } else if (processes[pid]?.threads?.containsKey(tid) == true) {
-                drop(line, pid, "thread $pid/$tid already read")
-            } else {
-                add(line, pid, tid, state, shift)
+            val from = columns.state + shift
+            val field = slice(line.text, from, columns.blocked + shift)
+            val state = PidinText.clean(field)
+            // A state is whole when a space follows it. At the end of the line it may be cut.
+            val ended = from + field.trimEnd(' ').length < line.text.length
+            when {
+                shift < 0 || !aligned(line.text, shift) || !STATE.matches(state) ->
+                    drop(line, pid, "columns do not match the header")
+                !ended && state !in WHOLE_STATES -> drop(line, pid, "state may be cut")
+                processes[pid]?.threads?.containsKey(tid) == true -> drop(line, pid, "thread $pid/$tid already read")
+                else -> add(line, pid, tid, state, shift)
             }
         }
 

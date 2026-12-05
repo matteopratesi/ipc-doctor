@@ -167,6 +167,39 @@ class ThreadsParserTest {
     }
 
     @Test
+    fun stateAtTheEndOfALineMayBeCut() {
+        // Cut after the "R" of REPLY: the line is aligned, and "R" would be a state.
+        val cut = line(5, 1, "five", "main", "REPLY", "6524951").take(HEADER.indexOf("STATE") + 1)
+        val parsed = parse(text(listOf(HEADER, cut, PROCNTO)))
+        assertEquals(SourceStatus.PARTIAL, parsed.status)
+        assertEquals(setOf(5), parsed.value.partialPids)
+        assertEquals(listOf(1), parsed.value.processes.map { it.pid })
+        assertEquals(listOf("threads.txt:2: state may be cut: '$cut'"), parsed.warnings)
+    }
+
+    @Test
+    fun wholeStateAtTheEndOfALineIsRead() {
+        // Without spaces at the end of the lines, a state with no Blocked value ends its line.
+        val lines = listOf(
+            HEADER,
+            line(1, 2, "procnto-smp-instr", "2", "RUNNING", ""),
+            line(1, 3, "procnto-smp-instr", "3", "STOPPED", ""),
+            line(1, 4, "procnto-smp-instr", "4", "STOPPED", "x"),
+        )
+        val parsed = parse(text(lines.map { it.trimEnd(' ') }))
+        assertEquals(SourceStatus.PARTIAL, parsed.status)
+        assertEquals(listOf("RUNNING", "STOPPED"), parsed.value.processes.single().threads.map { it.state })
+        // A state that pidin was not seen to print may be the start of a longer one.
+        assertTrue(parsed.warnings.single().startsWith("threads.txt:3: state may be cut: '"))
+    }
+
+    @Test
+    fun noWholeStateIsTheStartOfAnother() {
+        val states = ThreadsParser.WHOLE_STATES
+        assertEquals(emptyList(), states.flatMap { a -> states.filter { b -> b != a && b.startsWith(a) } })
+    }
+
+    @Test
     fun repeatedThreadKeepsTheFirst() {
         val again = line(1, 1, "procnto-smp-instr", "1", "READY", "")
         val parsed = parse(text(listOf(HEADER, PROCNTO, again)))
