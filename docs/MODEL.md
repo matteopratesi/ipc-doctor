@@ -177,7 +177,7 @@ Why:
 - SEM, CONDVAR, RWLOCK, BARRIER and the like are not followed: a deadlock that goes through them is not found.
 - Rule 11: if two servers call each other and each one has a thread blocked on the other, the model reports a cycle even when a third thread is still working on one of the requests, in NANOSLEEP or CONDVAR. Such a call breaks the send hierarchy and may still end by itself. The same holds for two deferred replies that wait for each other. Two tests of the analysis assert both results. The text names the threads of the server out of the blocking waits, and its last line then points here.
 - A victim is likely, not certain: its request could be in the hands of a thread that is not blocked.
-- A server with a RUNNING or READY thread makes every wait on it open: a cycle whose threads keep running, a livelock, is not seen.
+- A RUNNING or READY thread makes every SEND and REPLY to its process open, not a MUTEX or a JOIN: a cycle whose threads keep running, a livelock, is not seen.
 - Without `-v`, that is only with saved captures, the channel of a SEND comes from the queues of the server.
 - If `pidin` stays blocked on a server in a deadlock, `timeout` on the target may not stop it: the process stays until the server exits. `pidin` did not block in the captures of the demos.
 - A process that reads the command line of the remote shell can forge the marker lines. It can also forge its own state: the tool diagnoses the target, it does not defend against it.

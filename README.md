@@ -233,7 +233,7 @@ ssh -o BatchMode=yes [-p <port>] [-i <file>] [-o <option>]... -o UpdateHostKeys=
 
 - A cycle that forms and ends between two samples is not seen, and SEM, CONDVAR, RWLOCK or BARRIER waits are not followed.
 - Two servers that call each other are reported even when a third thread may still answer, and a victim is likely, not certain.
-- A server with a RUNNING or READY thread makes every wait on it open: a livelock is not seen.
+- A RUNNING or READY thread makes every SEND and REPLY to its process open: a livelock is not seen.
 
 The full list: [`docs/MODEL.md`](docs/MODEL.md#7-limits).
 
