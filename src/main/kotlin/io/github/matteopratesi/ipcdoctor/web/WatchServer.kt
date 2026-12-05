@@ -25,6 +25,7 @@ internal enum class Route(val path: String, val contentType: String, val resourc
     STYLE("/style.css", "text/css; charset=utf-8", "web/style.css"),
     LIBRARY("/vendor/cytoscape.min.js", JAVASCRIPT, "web/vendor/cytoscape.min.js"),
     STATE("/api/state", "application/json; charset=utf-8", null),
+    EVENTS("/events", "text/event-stream; charset=utf-8", null),
     ;
 
     companion object {
@@ -38,15 +39,17 @@ internal enum class Route(val path: String, val contentType: String, val resourc
 private const val JAVASCRIPT = "text/javascript; charset=utf-8"
 
 /**
- * The page and the latest state of [hub], on 127.0.0.1 only: no parameter gives another address.
- * One handler for every path, behind [RequestGuard]. Read only: no request changes anything, and
- * the body of a request is never read. The files of the page are read once, at the start.
+ * The page, the latest state of [hub] and the stream of its states, on 127.0.0.1 only: no
+ * parameter gives another address. One handler for every path, behind [RequestGuard]. Read only:
+ * no request changes anything, and the body of a request is never read. The files of the page are
+ * read once, at the start.
  */
 internal class WatchServer private constructor(
     private val server: HttpServer,
     private val executor: ThreadPoolExecutor,
     private val hub: StateHub,
     private val files: Map<Route, ByteArray>,
+    private val events: EventStream,
 ) : AutoCloseable {
     /** Where it listens: 127.0.0.1 and [port]. */
     val address: InetSocketAddress = server.address
@@ -57,7 +60,10 @@ internal class WatchServer private constructor(
 
     private val closed = AtomicBoolean(false)
 
-    /** Closes the hub, then stops the server at once, and its threads. Idempotent; never waits. */
+    /**
+     * Closes the hub, which ends the streams, then stops the server at once, and its threads.
+     * Idempotent; never waits.
+     */
     override fun close() {
         if (closed.compareAndSet(false, true)) {
             hub.close()
@@ -93,10 +99,14 @@ internal class WatchServer private constructor(
     }
 
     private fun serve(exchange: HttpExchange, route: Route) {
-        val body = files[route] ?: hub.current().bytes
-        exchange.responseHeaders.set("Content-Type", route.contentType)
-        exchange.sendResponseHeaders(OK, body.size.toLong())
-        exchange.responseBody.write(body)
+        if (route == Route.EVENTS) {
+            events.serve(exchange, route.contentType)
+        } else {
+            val body = files[route] ?: hub.current().bytes
+            exchange.responseHeaders.set("Content-Type", route.contentType)
+            exchange.sendResponseHeaders(OK, body.size.toLong())
+            exchange.responseBody.write(body)
+        }
     }
 
     /** [Listening], or [Refused] with the line to print after `ipcdoctor: `. */
@@ -126,8 +136,11 @@ internal class WatchServer private constructor(
         private const val IDLE_THREAD_SECONDS = 30L
         private val ADDRESS: InetAddress = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
 
-        /** Listens on 127.0.0.1:[port], 0 for a port that the system chooses, and serves [hub]. */
-        fun start(port: Int, hub: StateHub): Start {
+        /**
+         * Listens on 127.0.0.1:[port], 0 for a port that the system chooses, and serves [hub]. A
+         * stream of events without a new state writes a comment line after [heartbeatMs].
+         */
+        fun start(port: Int, hub: StateHub, heartbeatMs: Long = EventStream.HEARTBEAT_MS): Start {
             val files = HashMap<Route, ByteArray>()
             var missing: String? = null
             for (route in Route.entries) {
@@ -135,17 +148,17 @@ internal class WatchServer private constructor(
                 val bytes = WatchServer::class.java.classLoader.getResourceAsStream(resource)?.use { it.readAllBytes() }
                 if (bytes == null) missing = resource else files[route] = bytes
             }
-            return missing?.let { Start.Refused("missing resource $it") } ?: listen(port, hub, files)
+            return missing?.let { Start.Refused("missing resource $it") } ?: listen(port, hub, files, heartbeatMs)
         }
 
-        private fun listen(port: Int, hub: StateHub, files: Map<Route, ByteArray>): Start = try {
+        private fun listen(port: Int, hub: StateHub, files: Map<Route, ByteArray>, heartbeatMs: Long): Start = try {
             // Read when the first server of the JVM is created.
             if (System.getProperty(MAX_CONNECTIONS_PROPERTY) == null) {
                 System.setProperty(MAX_CONNECTIONS_PROPERTY, "$MAX_CONNECTIONS")
             }
             val server = HttpServer.create(InetSocketAddress(ADDRESS, port), 0)
             val executor = executor()
-            val watch = WatchServer(server, executor, hub, files)
+            val watch = WatchServer(server, executor, hub, files, EventStream(hub, heartbeatMs))
             server.createContext("/", watch::handle)
             server.executor = executor
             server.start()

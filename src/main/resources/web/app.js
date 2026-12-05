@@ -4,6 +4,7 @@
 
 (function () {
   const STATE_URL = '/api/state';
+  const EVENTS_URL = '/events';
   const POLL_MS = 1000;
   const FIT_PADDING = 32;
   const TITLE = 'IPC Doctor';
@@ -365,14 +366,37 @@
     return response.text();
   }
 
-  function poll() {
+  // Polling, once the stream is closed for good. A poll that fails, then one that succeeds: the
+  // server is back, and the stream opens again.
+  function poll(failed) {
     fetch(STATE_URL, { cache: 'no-store' })
       .then(readText)
-      .then(receive)
-      .catch(showDisconnected)
-      .finally(() => {
-        window.setTimeout(poll, POLL_MS);
+      .then((text) => {
+        receive(text);
+        if (failed) {
+          listen();
+        } else {
+          window.setTimeout(() => poll(false), POLL_MS);
+        }
+      })
+      .catch(() => {
+        showDisconnected();
+        window.setTimeout(() => poll(true), POLL_MS);
       });
+  }
+
+  // While the browser tries the stream again by itself, the page is disconnected. When it gives up
+  // (after a 503, for example), the page polls.
+  function listen() {
+    const events = new EventSource(EVENTS_URL);
+    events.addEventListener('state', (event) => receive(event.data));
+    events.addEventListener('error', () => {
+      if (events.readyState === EventSource.CLOSED) {
+        poll(false);
+      } else {
+        showDisconnected();
+      }
+    });
   }
 
   function start() {
@@ -402,7 +426,7 @@
     window.addEventListener('resize', () => {
       cy.resize();
     });
-    poll();
+    listen();
   }
 
   start();
