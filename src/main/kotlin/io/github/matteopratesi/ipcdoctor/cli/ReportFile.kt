@@ -37,9 +37,20 @@ internal object ReportFile {
         // same way on every JDK. "/" has no directory, and is one.
         return when {
             dir == null -> refusal(file) ?: "no such directory"
-            !Files.isDirectory(dir) -> "no such directory"
+            !Files.isDirectory(dir) -> unreachable(dir)
             else -> refusal(file) ?: replace(file, dir, gate, content)
         }
+    }
+
+    // Why [dir] is not a directory to write in: a directory above it that cannot be searched, or
+    // no directory there.
+    private fun unreachable(dir: Path): String = try {
+        Files.readAttributes(dir, BasicFileAttributes::class.java)
+        "no such directory"
+    } catch (ignored: AccessDeniedException) {
+        "permission denied"
+    } catch (ignored: IOException) {
+        "no such directory"
     }
 
     /** Deletes [file] if it is there. Never throws. */

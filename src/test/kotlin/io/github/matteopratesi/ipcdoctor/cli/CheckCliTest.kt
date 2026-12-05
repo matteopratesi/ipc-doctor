@@ -241,6 +241,28 @@ class CheckCliTest {
     }
 
     @Test
+    fun reportFileUnderADirectoryThatCannotBeSearched(@TempDir dir: Path) {
+        assumeTrue(System.getProperty("user.name") != "root", "root can search anywhere")
+        val closed = Files.createDirectory(dir.resolve("closed"))
+        Files.createDirectory(closed.resolve("sub"))
+        assertTrue(closed.toFile().setExecutable(false, false))
+        try {
+            val cases = listOf(
+                "$closed/sub/report.json" to "permission denied",
+                "$closed/missing/report.json" to "permission denied",
+            )
+            for ((path, reason) in cases) {
+                val result = ipcdoctor("check", "--from", "$TESTDATA/ok-idle", "--report", path)
+                assertEquals(2, result.status, path)
+                assertEquals("ipcdoctor: $path: $reason\n", result.err, path)
+            }
+        } finally {
+            closed.toFile().setExecutable(true, false)
+        }
+        assertEquals(listOf("sub"), names(closed))
+    }
+
+    @Test
     fun jsonOfAFailedSample() {
         val result = ipcdoctor("check", "--from", "/nonexistent/x", "--format", "json")
         assertEquals(2, result.status)
