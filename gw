@@ -5,6 +5,7 @@
 # the repository whatever the current directory.
 # Usage: ./gw <gradle arguments>
 set -euo pipefail
-root=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# CDPATH would make cd print the directory, and root would get two lines.
+root=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 export GRADLE_USER_HOME=$root/.gradle-home
 exec "$root/gradlew" -p "$root" "$@"
