@@ -7,6 +7,7 @@ import io.github.matteopratesi.ipcdoctor.model.Wait
 import io.github.matteopratesi.ipcdoctor.model.Wait.OnProcess.Kind.REPLY
 import io.github.matteopratesi.ipcdoctor.model.Wait.OnProcess.Kind.SEND
 import kotlin.random.Random
+import kotlin.reflect.KClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -218,31 +219,34 @@ class BlockedParserTest {
     @Test
     fun neverThrowsAndNeverReadsACutNumber() {
         val random = Random(SEED)
+        // Every cut of a real value as well.
         val values = List(RANDOM_VALUES) { randomText(random, random.nextInt(MAX_LENGTH)) } +
-            REAL_VALUES.flatMap { mutations(it, random) }
-        var parsed = 0
+            REAL_VALUES.flatMap { mutations(it, random) + (1..it.length).map(it::take) }
+        val cutWarnings = mutableSetOf<String>()
+        val cutWaits = mutableSetOf<KClass<out Wait>>()
         for (state in STATES) {
-            for (cut in listOf(true, false)) {
-                for (value in values) {
-                    checkCut(value, cut, BlockedParser.parse(state, value, cut))
-                    parsed++
-                }
+            for (value in values) {
+                BlockedParser.parse(state, value, cut = false)
+                val blocked = BlockedParser.parse(state, value, cut = true)
+                checkCut(value, blocked)
+                cutWarnings += listOfNotNull(blocked.warning)
+                cutWaits += listOfNotNull(blocked.wait?.let { it::class })
             }
         }
-        assertEquals(STATES.size * 2 * values.size, parsed)
+        // The values reach every rule for cut values, and checkCut sees every kind of wait read from one.
+        assertEquals(CUT_WARNINGS, cutWarnings.filter { "may be cut" in it }.toSet())
+        assertEquals(setOf(Wait.OnProcess::class, Wait.OnMutex::class, Wait.OnSync::class), cutWaits)
     }
 
     // A value that may be cut never gives the number it ends with: a bare number or address, a pid
     // in a parenthesis left open, a tid not followed by a space, a scoid without its "s".
-    private fun checkCut(value: String, cut: Boolean, blocked: Blocked) {
+    private fun checkCut(value: String, blocked: Blocked) {
         val wait = blocked.wait
-        if (cut) {
-            assertTrue(wait !is Wait.OnChannel && wait !is Wait.OnThread, "'$value'")
-            if (wait is Wait.OnSync) assertTrue(value.endsWith(")"), "'$value'")
-            if (wait is Wait.OnProcess) assertTrue(value.lastIndexOf('(') < value.lastIndexOf(')'), "'$value'")
-            if (wait is Wait.OnProcess && wait.scoid != null) assertTrue(value.endsWith("s"), "'$value'")
-            if (wait is Wait.OnMutex && wait.ownerTid != null) assertTrue(" #" in value, "MUTEX '$value'")
-        }
+        assertTrue(wait !is Wait.OnChannel && wait !is Wait.OnThread, "'$value'")
+        if (wait is Wait.OnSync) assertTrue(value.endsWith(")"), "'$value'")
+        if (wait is Wait.OnProcess) assertTrue(value.lastIndexOf('(') < value.lastIndexOf(')'), "'$value'")
+        if (wait is Wait.OnProcess && wait.scoid != null) assertTrue(value.endsWith("s"), "'$value'")
+        if (wait is Wait.OnMutex && wait.ownerTid != null) assertTrue(" #" in value, "MUTEX '$value'")
     }
 
     private fun mutations(value: String, random: Random): List<String> = value.indices.flatMap { i ->
@@ -271,6 +275,16 @@ class BlockedParserTest {
         const val RANDOM_VALUES = 500
         const val MAX_LENGTH = 40
         const val ALPHABET = "0123456789abcdefx()-s# self\t\n\r\u0085 é€"
+        val CUT_WARNINGS = setOf(
+            "RECEIVE value may be cut",
+            "SEND value may be cut",
+            "REPLY value may be cut",
+            "CONDVAR value may be cut",
+            "SEM value may be cut",
+            "JOIN value may be cut",
+            "MUTEX owner pid may be cut",
+            "MUTEX owner tid may be cut",
+        )
         val STATES = listOf(
             ThreadState.RECEIVE,
             ThreadState.SEND,
