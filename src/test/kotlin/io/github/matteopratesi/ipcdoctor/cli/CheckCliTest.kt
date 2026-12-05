@@ -187,6 +187,17 @@ class CheckCliTest {
     }
 
     @Test
+    fun reportFileWithTheLongestName(@TempDir dir: Path) {
+        // 255 bytes, the most in a name on most file systems.
+        val name = "r".repeat(LONGEST_NAME - ".json".length) + ".json"
+        val file = Files.writeString(dir.resolve(name), "old")
+        val result = ipcdoctor("check", "--from", "$TESTDATA/msg-deadlock", "--format", "json", "--report", "$file")
+        assertEquals(1, result.status, result.err)
+        assertEquals(result.out, Files.readString(file))
+        assertEquals(listOf(name), names(dir))
+    }
+
+    @Test
     fun reportFileThatIsNotReplaced(@TempDir dir: Path) {
         val target = Files.writeString(dir.resolve("target"), "kept")
         val link = Files.createSymbolicLink(dir.resolve("link.json"), target)
@@ -484,6 +495,7 @@ class CheckCliTest {
     }
 
     private companion object {
+        const val LONGEST_NAME = 255
         val TESTDATA: String = System.getProperty("ipcd.testdata", "testdata/pidin")
     }
 }

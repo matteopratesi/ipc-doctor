@@ -78,8 +78,10 @@ internal object ReportFile {
         }
     }
 
+    // The name of the temporary file does not hold that of the file: a name that is already long
+    // would be too long with it.
     private fun replace(file: Path, dir: Path, gate: ShutdownGate, content: (OutputStream) -> Unit): String? {
-        val temporary = dir.resolve(".${file.fileName}.${HexFormat.of().toHexDigits(random.nextLong())}.tmp")
+        val temporary = dir.resolve(".$PROGRAM-${HexFormat.of().toHexDigits(random.nextLong())}.tmp")
         return try {
             val created = gate.temporary(temporary) {
                 FileChannel.open(temporary, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
