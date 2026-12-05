@@ -49,11 +49,27 @@ entries() {
   fi
 }
 
-# Files added with git add -N: their index entry is an empty blob.
+# Files added with git add -N. Their index entry is an empty blob that
+# git diff --cached does not see. git diff shows such a file as added while
+# it is in the work tree, and as deleted once it is removed, like a deleted
+# tracked file. A deleted path is one of them if git diff --cached shows it
+# as deleted, or does not show it and HEAD does not have it.
 intent_to_add() {
-  if (($# == 0)); then
-    git diff --no-color --no-ext-diff --no-renames --name-only -z --diff-filter=A
-  fi
+  (($# == 0)) || return 0
+  local -A cached=()
+  local status p
+  git diff --no-color --no-ext-diff --no-renames --name-only -z --diff-filter=A
+  while IFS= read -r -d '' status && IFS= read -r -d '' p; do
+    cached[$p]=$status
+  done < <(git diff --cached --no-color --no-ext-diff --no-renames --name-status -z)
+  wait "$!"
+  while IFS= read -r -d '' p; do
+    if [[ ${cached[$p]-} == D ]] ||
+      { [[ -z ${cached[$p]-} ]] && ! git cat-file -e "HEAD:$p" 2>/dev/null; }; then
+      printf '%s\0' "$p"
+    fi
+  done < <(git diff --no-color --no-ext-diff --no-renames --name-only -z --diff-filter=D)
+  wait "$!"
 }
 
 is_intent_to_add() {
