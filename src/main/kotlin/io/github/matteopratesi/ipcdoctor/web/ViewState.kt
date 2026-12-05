@@ -51,17 +51,31 @@ internal data class CycleView(
     val messagePassing: Boolean,
 )
 
-/** The elements in the form Cytoscape takes them: [NodeView.data] and [EdgeView.data] hold only what the page shows. */
+/**
+ * The elements in the form Cytoscape takes them: [NodeView.data] and [EdgeView.data] hold only
+ * what the page shows. [layout]: a key for the nodes of each view, which changes only with them.
+ */
 @Serializable
-internal data class GraphView(val nodes: List<NodeView>, val edges: List<EdgeView>) {
+internal data class GraphView(val layout: LayoutKeys, val nodes: List<NodeView>, val edges: List<EdgeView>) {
     companion object {
-        val EMPTY = GraphView(emptyList(), emptyList())
+        private val NOTHING = GraphLayout.key(emptyList())
+        val EMPTY = GraphView(LayoutKeys(NOTHING, NOTHING), emptyList(), emptyList())
     }
 }
 
-/** [classes]: names separated by spaces, in a fixed order. */
+/** [active]: the key of the default view, without the idle elements; [all]: that of every node. */
 @Serializable
-internal data class NodeView(val data: NodeData, val classes: String)
+internal data class LayoutKeys(val active: String, val all: String)
+
+/**
+ * [classes]: names separated by spaces, in a fixed order. [at]: the centre in the default view,
+ * absent for an idle node; [atAll]: the centre when every process is shown.
+ */
+@Serializable
+internal data class NodeView(val data: NodeData, val classes: String, val at: Point? = null, val atAll: Point)
+
+@Serializable
+internal data class Point(val x: Int, val y: Int)
 
 /** [detail]: pairs of label and value, shown as they are. */
 @Serializable

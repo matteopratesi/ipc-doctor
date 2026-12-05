@@ -196,12 +196,21 @@ internal class Selection(private val index: ThreadIndex, private val drawable: B
  */
 internal class BuiltGraph(val view: GraphView, val processes: Int, val threads: Int, val cut: String?)
 
+/** The positions of the nodes in the default view and in the view of every process. */
+private class Placements(val active: GraphLayout.Placed, val all: GraphLayout.Placed)
+
 internal class ViewGraph private constructor(private val analysis: Analysis, report: Report, private val drawn: Drawn) {
     private val index = ThreadIndex(analysis.snapshot)
     private val involved = Involved(analysis)
     private val roles = Roles(report)
     private val waits = HashMap<Long, BlockedWait>()
     private val drawable = BooleanArray(index.processes.size) { drawable(index.processes[it]) }
+    private val idleProcess = BooleanArray(index.processes.size) {
+        index.processes[it].pid.let { pid -> pid !in involved.processes && !drawn.process(pid) }
+    }
+    private val idleThread = BooleanArray(index.nodes.size) {
+        index.nodes[it].let { n -> ThreadIndex.key(n.pid, n.tid) !in involved.threads && !drawn.thread(n.pid, n.tid) }
+    }
 
     init {
         for (wait in analysis.waits) waits[ThreadIndex.key(wait.pid, wait.tid)] = wait
@@ -209,11 +218,12 @@ internal class ViewGraph private constructor(private val analysis: Analysis, rep
 
     private fun build(): BuiltGraph {
         val selection = Selection(index, drawable)
-        selection.run(::rank) { p -> index.processes[p].pid.let { it in involved.processes || drawn.process(it) } }
+        selection.run(::rank) { !idleProcess[it] }
+        val placed = place(selection)
         val nodes = ArrayList<NodeView>()
         for (p in index.processes.indices) {
-            if (selection.processes[p]) nodes += processNode(p)
-            for (node in index.nodesOf(p)) if (selection.threads[node]) nodes += threadNode(node)
+            if (selection.processes[p]) nodes += processNode(p, placed)
+            for (node in index.nodesOf(p)) if (selection.threads[node]) nodes += threadNode(node, placed)
         }
         val ids = nodes.mapTo(HashSet()) { it.data.id }
         val edges = analysis.waits.mapNotNull { wait ->
@@ -227,7 +237,24 @@ internal class ViewGraph private constructor(private val analysis: Analysis, rep
         } else {
             null
         }
-        return BuiltGraph(GraphView(nodes, edges), processes, threads, cut)
+        val view = GraphView(LayoutKeys(placed.active.key, placed.all.key), nodes, edges)
+        return BuiltGraph(view, processes, threads, cut)
+    }
+
+    // A box for each process drawn, by pid, with its threads drawn, by tid. The default view leaves
+    // out the idle ones.
+    private fun place(selection: Selection): Placements {
+        val all = ArrayList<GraphLayout.Box>()
+        val active = ArrayList<GraphLayout.Box>()
+        for (p in index.processes.indices) {
+            if (!selection.processes[p]) continue
+            val threads = index.nodesOf(p).filter { selection.threads[it] }
+            val ids = threads.map { index.nodes[it].let { n -> threadId(n.pid, n.tid) } }
+            val id = processId(index.processes[p].pid)
+            all += GraphLayout.Box(id, ids)
+            if (!idleProcess[p]) active += GraphLayout.Box(id, ids.filterIndexed { i, _ -> !idleThread[threads[i]] })
+        }
+        return Placements(GraphLayout.place(active, ring = true), GraphLayout.place(all, ring = false))
     }
 
     // In the thread list, and not the pidin that took the sample: a pidin that no wait names.
@@ -250,27 +277,27 @@ internal class ViewGraph private constructor(private val analysis: Analysis, rep
         }
     }
 
-    private fun processNode(p: Int): NodeView {
+    private fun processNode(p: Int, placed: Placements): NodeView {
         val process = index.processes[p]
         val nodes = index.nodesOf(p)
-        val idle = process.pid !in involved.processes && !drawn.process(process.pid)
         val threadRoles = nodes.mapNotNull { roles.of(process.pid, index.nodes[it].tid) }.toSet()
         val label = Labels.process(process)
         val detail = ViewDetail.process(process, nodes.map { index.nodes[it].thread })
-        val classes = Classes.process(threadRoles, process.partial, idle)
-        return NodeView(NodeData(processId(process.pid), null, label, detail), classes)
+        val classes = Classes.process(threadRoles, process.partial, idleProcess[p])
+        val id = processId(process.pid)
+        return NodeView(NodeData(id, null, label, detail), classes, placed.active.at[id], placed.all.at.getValue(id))
     }
 
-    private fun threadNode(node: Int): NodeView {
+    private fun threadNode(node: Int, placed: Placements): NodeView {
         val n = index.nodes[node]
-        val key = ThreadIndex.key(n.pid, n.tid)
-        val wait = waits[key]
+        val wait = waits[ThreadIndex.key(n.pid, n.tid)]
         val role = roles.of(n.pid, n.tid)
-        val idle = key !in involved.threads && !drawn.thread(n.pid, n.tid)
         val process = index.processes[n.process]
         val detail = ViewDetail.thread(process, n.thread, wait, role)
-        val data = NodeData(threadId(n.pid, n.tid), processId(n.pid), Labels.thread(n.thread), detail)
-        return NodeView(data, Classes.thread(role, wait, n.thread.state, idle))
+        val id = threadId(n.pid, n.tid)
+        val data = NodeData(id, processId(n.pid), Labels.thread(n.thread), detail)
+        val classes = Classes.thread(role, wait, n.thread.state, idleThread[node])
+        return NodeView(data, classes, placed.active.at[id], placed.all.at.getValue(id))
     }
 
     // The id of the node a wait points to, or null if it does not point to a node.

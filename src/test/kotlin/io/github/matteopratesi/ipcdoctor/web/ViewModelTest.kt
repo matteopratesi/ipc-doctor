@@ -61,6 +61,13 @@ class ViewModelTest {
         assertEquals("process victim", node(state, "p-6541336").classes)
         assertEquals("thread deadlock", node(state, "t-6508566-1").classes)
         assertEquals(emptyList(), state.graph.nodes.filter { "pidin" in it.data.label })
+        // A box for each process of the default view, the first one on the left; its only thread at its centre.
+        val boxes = listOf("p-6508566", "p-6524951", "p-6541336").mapNotNull { node(state, it).at }
+        assertEquals(3, boxes.size)
+        assertEquals(boxes.minOf { it.x }, boxes[0].x)
+        assertEquals(0, boxes[0].y)
+        assertEquals(node(state, "p-6508566").at, node(state, "t-6508566-1").at)
+        assertEquals(null, node(state, "p-1").at)
         val cycle = state.cycles.single()
         assertEquals(listOf("c1", "Cycle 1, in 1 sample"), listOf(cycle.id, cycle.title))
         assertTrue(cycle.confirmed && cycle.messagePassing)
@@ -199,6 +206,9 @@ class ViewModelTest {
         assertEquals("DEADLOCK: 1 cycle, confirmed in 2 samples", second.headline)
         assertEquals("Cycle 1, in 2 consecutive samples", second.cycles.single().title)
         assertEquals(2L, second.seq)
+        // Other classes, the same nodes: the same keys and positions.
+        assertEquals(first.graph.layout, second.graph.layout)
+        assertEquals(first.graph.nodes.map { it.at to it.atAll }, second.graph.nodes.map { it.at to it.atAll })
     }
 
     @Test
@@ -264,9 +274,17 @@ class ViewModelTest {
             process(20, "b", other(1, "NANOSLEEP")),
             process(30, "c", other(1, "RUNNING")),
         )
-        assertEquals(listOf("p-10", "t-10-1", "p-20"), active(views.add(quiet)))
+        val second = views.add(quiet)
+        assertEquals(listOf("p-10", "t-10-1", "p-20"), active(second))
+        assertEquals(first.graph.layout.active, second.graph.layout.active)
+        val shown = { state: ViewState -> state.graph.nodes.filter { "idle" !in classes(it.classes) }.map { it.at } }
+        assertEquals(shown(first), shown(second))
+        // More nodes in the view of every process.
+        assertTrue(first.graph.layout.all != second.graph.layout.all)
         val gone = snapshot(process(20, "b", other(1, "NANOSLEEP")), process(30, "c", other(1, "RUNNING")))
-        assertEquals(listOf("p-20"), active(views.add(gone)))
+        val third = views.add(gone)
+        assertEquals(listOf("p-20"), active(third))
+        assertTrue(second.graph.layout.active != third.graph.layout.active)
         // Back with the same pid: a new process for the view.
         assertEquals(listOf("p-20"), active(views.add(quiet)))
     }
@@ -309,7 +327,8 @@ class ViewModelTest {
         assertEquals(expected, state)
         assertEquals(
             """{"schema":"ipcdoctor.view/1","seq":0,"status":"STARTING","headline":"Waiting for the first sample",""" +
-                """"notes":[],"stale":false,"cycles":[],"warnings":[],"graph":{"nodes":[],"edges":[]}}""",
+                """"notes":[],"stale":false,"cycles":[],"warnings":[],"graph":{"layout":""" +
+                """{"active":"$EMPTY_KEY","all":"$EMPTY_KEY"},"nodes":[],"edges":[]}}""",
             json(state),
         )
     }
@@ -448,6 +467,18 @@ class ViewModelTest {
             // A node of the default view is inside a node of the default view.
             if (parent != null && "idle" !in classes(node.classes)) assertFalse("idle" in classes(parent.classes), what)
             assertClasses(node.classes, what)
+            // A position in the default view if and only if the node is in it.
+            assertEquals("idle" !in classes(node.classes), node.at != null, "$what: at of ${node.data.id}")
+        }
+        val keys = state.graph.layout
+        assertEquals(GraphLayout.key(active(state)), keys.active, "$what: key of the default view")
+        assertEquals(GraphLayout.key(ids), keys.all, "$what: key of every node")
+        // In each view, the nodes without children in it are at different places.
+        val shown = nodes.filter { it.at != null }
+        for ((view, at) in listOf(shown to { n: NodeView -> n.at }, nodes to { n: NodeView -> n.atAll })) {
+            val parents = view.mapNotNullTo(HashSet()) { it.data.parent }
+            val leaves = view.filter { it.data.id !in parents }.map(at)
+            assertEquals(leaves.size, leaves.toSet().size, "$what: places")
         }
         for (edge in state.graph.edges) {
             assertTrue(ID.matches(edge.data.id), "$what: ${edge.data.id}")
@@ -511,6 +542,9 @@ class ViewModelTest {
         const val DAMAGED = 300
         const val BYTE_VALUES = 256
         const val MAX_JSON = 4 * 1024 * 1024
+
+        // The first 16 hex digits of the SHA-256 of nothing.
+        const val EMPTY_KEY = "e3b0c44298fc1c14"
         val TESTDATA: String = System.getProperty("ipcd.testdata", "testdata/pidin")
         val ID = Regex("[A-Za-z0-9-]+")
         val KINDS = setOf("process", "thread", "send", "reply", "mutex", "join")
