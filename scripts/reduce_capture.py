@@ -17,6 +17,7 @@ import argparse
 import os
 import re
 import shutil
+import signal
 import stat
 import sys
 import tempfile
@@ -199,7 +200,15 @@ def main():
     replace_dir(args.out_dir, outputs, keep_files)
 
 
+def exit_on_signal(signum, frame):
+    """SIGTERM and SIGHUP end the program like Ctrl-C: the finally block in
+    replace_dir puts the previous out_dir back."""
+    raise SystemExit(128 + signum)
+
+
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, exit_on_signal)
+    signal.signal(signal.SIGHUP, exit_on_signal)
     try:
         main()
     except (OSError, ValueError) as e:
