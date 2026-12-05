@@ -75,6 +75,18 @@ class CheckCliTest {
     }
 
     @Test
+    fun helpOfTheShortOptions() {
+        val help = ipcdoctor("check", "--help")
+        assertEquals(0, help.status)
+        for (option in listOf("-p <port>", "-i <file>", "-o <option>")) {
+            assertTrue(help.out.lines().any { it.startsWith("  $option ") }, "$option: ${help.out}")
+        }
+        // As the help used to show them: "=" would be part of the value.
+        assertFalse(Regex("""-[pio]=""").containsMatchIn(help.out), help.out)
+        assertTrue("  --from=<dir> " in help.out, help.out)
+    }
+
+    @Test
     fun usageErrors() {
         val cases = listOf(
             listOf("check"),

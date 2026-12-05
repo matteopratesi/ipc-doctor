@@ -5,6 +5,7 @@ import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.core.CoreCliktCommand
 import com.github.ajalt.clikt.core.ProgramResult
 import com.github.ajalt.clikt.core.UsageError
+import com.github.ajalt.clikt.output.HelpFormatter
 import com.github.ajalt.clikt.parameters.arguments.argument
 import com.github.ajalt.clikt.parameters.arguments.convert
 import com.github.ajalt.clikt.parameters.arguments.optional
@@ -79,6 +80,17 @@ internal class CheckCommand(private val out: PrintStream, private val host: Host
 
     override fun help(context: Context): String =
         "Looks for deadlocks on a target over ssh, through an executable, or in saved captures."
+
+    // Clikt shows a short option with its value as "-p=<port>", which passes "=<port>" as the
+    // value. The help shows "-p <port>" instead.
+    override fun allHelpParams(): List<HelpFormatter.ParameterHelp> = super.allHelpParams().map { param ->
+        val name = (param as? HelpFormatter.ParameterHelp.Option)?.names?.singleOrNull()
+        if (param is HelpFormatter.ParameterHelp.Option && param.metavar != null && name?.length == 2) {
+            param.copy(names = setOf("$name ${param.metavar}"), metavar = null)
+        } else {
+            param
+        }
+    }
 
     override fun run() {
         // With the context of this command, the usage printed is that of check.
