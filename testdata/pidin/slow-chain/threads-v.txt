@@ -1,0 +1,26 @@
+     pid tid name               thread name          STATE          Blocked                     
+       1   1 procnto-smp-instr  idle_cpu_0           RUNNING                                    
+       1   2 procnto-smp-instr  idle_cpu_1           RUNNING                                    
+       1   3 procnto-smp-instr  ipi_cpu_0            INTR                                       
+       1   4 procnto-smp-instr  ipi_cpu_1            INTR                                       
+       1   5 procnto-smp-instr  clock_cpu_0          INTR                                       
+       1   6 procnto-smp-instr  clock_cpu_1          INTR                                       
+       1   7 procnto-smp-instr  sched_sporadic       NANOSLEEP                                  
+       1   8 procnto-smp-instr  proc_pool_manager    ???                                        
+       1   9 procnto-smp-instr  proc_pool_thread     RECEIVE        1                           
+       1  10 procnto-smp-instr  proc_pool_thread     RECEIVE        1                           
+       1  11 procnto-smp-instr  proc_pool_thread     RECEIVE        1                           
+       1  12 procnto-smp-instr  proc_pool_thread     RECEIVE        1                           
+       1  13 procnto-smp-instr  proc_pool_thread     RUNNING                                    
+       1  14 procnto-smp-instr  proc_pool_thread     RECEIVE        1                           
+       1  15 procnto-smp-instr  proc_pool_thread     RECEIVE        1                           
+       1  16 procnto-smp-instr  proc_pool_thread     RECEIVE        1                           
+       1  17 procnto-smp-instr  proc_pool_thread     RECEIVE        1                           
+       1  18 procnto-smp-instr  proc_pool_thread     RECEIVE        1                           
+       1  19 procnto-smp-instr  proc_pool_thread     RECEIVE        1                           
+       1  20 procnto-smp-instr  proc_pool_thread     RECEIVE        1                           
+ 6000662   1 audio-srv          rx-0                 RECEIVE        1                           
+ 6000662   2 audio-srv          rx-1                 REPLY          config-srv(6017047) 2s-1-1s 
+ 6017047   1 config-srv         rx-0                 NANOSLEEP                                  
+ 6033432   1 demo-client        main                 REPLY          audio-srv(6000662) 1s-1-1s  
+ 6213653   1 pidin              1                    REPLY          procnto(1) 0s-1-25s         

@@ -1,0 +1,146 @@
+     pid name                         
+       1 /proc/boot/procnto-smp-instr 
+	   0   65544 r-        0 /system/bin/sshd-session
+	   1   65544 r-        0 /system/bin/random
+	   2   65544 r-        0 /system/bin/pipe
+	   3   49157 rw        0 /dev/ser1
+	   4   65544 r-        0 /system/bin/devc-pty
+	   5   65544 r-        0 /system/bin/dumper
+	   6   65544 r-        0 /system/bin/io-sock
+	   7   65544 r-        0 /system/lib/libtracelog.so.1
+	   8   65544 r-        0 /system/lib/dll/mods-phy.so
+	   9   65544 r-        0 /system/lib/dll/mods-pci.so
+	  10   65544 r-        0 /system/lib/dll/mods-usb.so
+	  11   65544 r-        0 /system/lib/libusbdci.so.2
+	  12   65544 r-        0 /system/lib/dll/devs-vtnet_pci.so
+	  13   65544 r-        0 /system/bin/mqueue
+	  14   65544 r-        0 /system/bin/io-usb-otg
+	  15   65544 r-        0 /system/lib/dll/devu-hcd-uhci.so
+	  16   65544 r-        0 /system/bin/dhcpcd
+	  17   65544 r-        0 /system/bin/sshd
+	  18   65544 r-        0 /system/lib/libpam.so.2
+	  19   65544 r-        0 /system/bin/qconn
+	  20   65544 r-        0 /system/lib/dll/devu-hcd-ehci.so
+	  21   65544 r-        0 /system/lib/dll/devu-hcd-xhci.so
+	  22   65544 r-        0 /system/bin/sshd-auth
+	  23   65544 r-        0 /system/lib/dll/pam/pam_qnx.so
+	   0s      1 <procnto>:1
+   49157 proc/boot/devc-ser8250       
+	   0       1 rw        0 /dev/text
+	   1       1 rw        0 /dev/text
+	   2       1 rw        0 /dev/text
+	   0s      1 <procnto>:1
+	   1s  49157 <devc-ser8250>:1
+	   2s      1 MP        0 /dev/ser1
+	   3s      1 MP        0 /dev/ser2
+   57351 proc/boot/ksh                
+	   0   49157 rw        0 /dev/ser1
+	   1   49157 rw        0 /dev/ser1
+	   2   49157 rw        0 /dev/ser1
+	  10   49157 rw        0 /dev/ser1
+	   0s      1 <procnto>:1
+  131081 system/bin/random            
+	   0       1 rw        0 /dev/null
+	   1       1 rw        0 /dev/null
+	   2       1 rw        0 /dev/null
+	   3   65544 rw      128 /data/var/random/rnd-seed
+	   0s      1 <procnto>:1
+	   1s  16387 <slogger2>:1
+	   2s      1 MP        0 /dev/random
+	   3s      1 MP        0 /dev/urandom
+	   4s 131081 <random>:2
+  143370 system/bin/pipe              
+	   0       1 rw        0 /dev/text
+	   1       1 rw        0 /dev/text
+	   2       1 rw        0 /dev/text
+	   0s      1 <procnto>:1
+	   1s      1 MP        0 /
+	   2s      1 MP        0 /dev/pipe
+  163853 system/bin/io-sock           
+	   0       1 r-        0 /dev/null
+	   1   16387 -w        0 /dev/slog2/stdout/
+	   2   16387 -w        0 /dev/slog2/stderr/
+	   3  131081 r-        0 /dev/random
+	   4       1 <procnto>:1
+	   5   28676 r-        0 /dev/pci/server_id_1/
+	   0s      1 <procnto>:1
+	   1s  16387 <slogger2>:1
+	   2s      1 MP        0 /dev/socket/1
+	   3s      1 MP        0 /dev/socket/2
+	   4s      1 MP        0 /dev/socket/28
+	   5s      1 MP        0 /dev/socket/17
+	   6s      1 MP        0 /dev/socket/38
+	   7s      1 MP        0 /dev/socket/27
+	   8s      1 MP        0 /dev/tun
+	   9s      1 MP        0 /dev/tap
+	  10s      1 MP        0 /dev/vmnet
+	  11s      1 MP        0 /
+	  12s      1 MP        0 /dev/io-sock/
+	  13s      1 MP        0 /dev/bpf
+	  14s      1 MP        0 /dev/netmap
+	  15s      1 MP        0 /dev/pfil
+	  16s      1 MP        0 /dev/pf
+  225297 system/bin/dhcpcd            
+	   0       1 -w        0 /dev/null
+	   1  163853 rw        0 UDS SEQ   
+	   2  163853 rw        0 UDS SEQ   
+	   3   16387 -w        0 /dev/slog
+	   4   65544 -w        7 /data/var/run/dhcpcd/pid
+	   5  163853 rw        0 UDS STREAM /data/var/run/dhcpcd/sock@
+	   6  131081 r-        0 /dev/urandom
+	   7  163853 rw        0 UDS STREAM /data/var/run/dhcpcd/unpriv.sock@
+	   8  163853 rw        0 I6UDP  *.*                                                 *.*                                                 
+	   9  163853 rw        0 /dev/socket/17
+	  10  163853 rw        0 I4UDP  *.*                  *.*                  
+	  11  163853 rw        0 I4UDP  *.68                 *.*                  
+	  12  163853 rw        0 I4RAW  *.*                  *.*                  
+	  14  163853 rw        0 /dev/bpf
+	  15  163853 rw        0 I6RAW  *.*                                                 *.*                                                 
+	   0s      1 <procnto>:1
+  249871 system/bin/sshd              
+	   0       1 rw        0 /dev/null
+	   1       1 rw        0 /dev/null
+	   2       1 rw        0 /dev/null
+	   3       1 rw        0 /dev/null
+	   4       1 rw        0 /dev/null
+	   5       1 rw        0 /dev/null
+	   6  131081 r-        0 /dev/urandom
+	   7  163853 rw        0 I6TCP  *.22                                                *.*                                                 LISTEN
+	   8  163853 rw        0 I4TCP  *.22                 *.*                  LISTEN
+	   0s      1 <procnto>:1
+  860162 system/bin/sshd-session      
+	   0       1 rw        0 /dev/null
+	   1       1 rw        0 /dev/null
+	   2       1 rw        0 /dev/null
+	   3       1 rw        0 /dev/null
+	   4       1 rw        0 /dev/null
+	   5       1 rw        0 /dev/null
+	   6  131081 r-        0 /dev/urandom
+	   8  163853 rw        0 I4TCP  10.0.2.15.22         10.0.2.2.58670       ESTABLISHED
+	   9  163853 rw        0 UDS STREAM
+	  10  163853 rw        0 UDS STREAM
+	   0s      1 <procnto>:1
+  872466 system/bin/sshd-session      
+	   0       1 rw        0 /dev/null
+	   1       1 rw        0 /dev/null
+	   2       1 rw        0 /dev/null
+	   3       1 rw        0 /dev/null
+	   4       1 rw        0 /dev/null
+	   5       1 rw        0 /dev/null
+	   6  131081 r-        0 /dev/urandom
+	   7  163853 rw        0 UDS STREAM
+	   8  163853 rw        0 I4TCP  10.0.2.15.22         10.0.2.2.58670       ESTABLISHED
+	  10  163853 rw        0 UDS STREAM
+	  12  143370 r-        0 (pipe)
+	  14  143370 r-        0 (pipe)
+	   0s      1 <procnto>:1
+  872468 bin/sh                       
+	   0  143370 r-        0 (pipe)
+	   1  143370 -w        0 (pipe)
+	   2  143370 -w        0 (pipe)
+	   0s      1 <procnto>:1
+  876565 proc/boot/pidin              
+	   0  143370 r-        0 (pipe)
+	   1  143370 -w        0 (pipe)
+	   2  143370 -w        0 (pipe)
+	   0s      1 <procnto>:1
