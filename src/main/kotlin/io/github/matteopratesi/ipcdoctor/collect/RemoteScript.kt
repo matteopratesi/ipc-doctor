@@ -15,6 +15,12 @@ object RemoteScript {
     const val FDS = "fds"
     const val NONCE_LENGTH = 32
 
+    /**
+     * Width of the Blocked column: `pidin -v` cuts SEND and REPLY values to it, 28 if not asked.
+     * Up to 80, every line but a MUTEX one of `-v` is as long as the header.
+     */
+    const val BLOCKED_WIDTH = 60
+
     private const val SHARE = 4
     private val NONCE = Regex("[0-9a-f]{$NONCE_LENGTH}")
     private val random = SecureRandom()
@@ -24,7 +30,7 @@ object RemoteScript {
         require(timeoutSeconds >= 1) { "timeoutSeconds must be at least 1" }
         val limit = remoteTimeout(timeoutSeconds)
         val sections = listOf(
-            THREADS to "pidin -v -F \"%a %b %N %h %J %B\"",
+            THREADS to "pidin -v -F \"%a %b %N %h %J %${BLOCKED_WIDTH}B\"",
             CHANNELS to "pidin channels",
         ) + if (fds) listOf(FDS to "pidin fds") else emptyList()
         val steps = sections.joinToString("") { (section, command) ->

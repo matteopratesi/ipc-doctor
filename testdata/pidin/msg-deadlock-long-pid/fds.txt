@@ -1,0 +1,56 @@
+     pid name                         
+       1 /proc/boot/procnto-smp-instr 
+	   0   65544 r-        0 /system/bin/sshd-session
+	   1   65544 r-        0 /system/bin/random
+	   2   65544 r-        0 /system/bin/pipe
+	   3   49157 rw        0 /dev/ser1
+	   4   65544 r-        0 /system/bin/devc-pty
+	   5   65544 r-        0 /system/bin/dumper
+	   6   65544 r-        0 /system/bin/io-sock
+	   7   65544 r-        0 /system/lib/dll/mods-phy.so
+	   8   65544 r-        0 /system/lib/dll/pam/pam_qnx.so
+	   9   65544 r-        0 /system/lib/dll/mods-pci.so
+	  10   65544 r-        0 /system/lib/dll/mods-usb.so
+	  11   65544 r-        0 /system/lib/libusbdci.so.2
+	  12   65544 r-        0 /system/lib/dll/devs-vtnet_pci.so
+	  13   65544 r-        0 /system/bin/timeout
+	  14   65544 r-        0 /data/var/tmp/ipcd/config-srv
+	  15   65544 r-        0 /data/var/tmp/ipcd/demo-client
+	  16   65544 r-        0 /system/bin/dhcpcd
+	  17   65544 r-        0 /system/bin/sshd
+	  18   65544 r-        0 /system/lib/libpam.so.2
+	  19   65544 r-        0 /system/bin/qconn
+	  20   65544 r-        0 /system/lib/libtracelog.so.1
+	  21   65544 r-        0 /system/bin/mqueue
+	  22   65544 r-        0 /system/bin/io-usb-otg
+	  23   65544 r-        0 /system/lib/dll/devu-hcd-uhci.so
+	  24   65544 r-        0 /system/lib/dll/devu-hcd-ehci.so
+	  25   65544 r-        0 /system/lib/dll/devu-hcd-xhci.so
+	  27   65544 r-        0 /data/var/tmp/ipcd/audio-srv
+	  28   65544 r-        0 /system/bin/sshd-auth
+	   0s      1 <procnto>:1
+20762646 tmp/ipcd/audio-srv           
+	   0       1 r-        0 /dev/null
+	   1   65544 -w       50 /data/var/tmp/ipcd/audio-srv.log
+	   2   65544 -w       50 /data/var/tmp/ipcd/audio-srv.log
+	   0s      1 <procnto>:1
+	   1s      1 <procnto>:1
+	   2s 20787223 <config-srv>:1
+20787223 tmp/ipcd/config-srv          
+	   0       1 r-        0 /dev/null
+	   1   65544 -w       52 /data/var/tmp/ipcd/config-srv.log
+	   2   65544 -w       52 /data/var/tmp/ipcd/config-srv.log
+	   0s      1 <procnto>:1
+	   1s 20762646 <audio-srv>:1
+	   2s      1 <procnto>:1
+20811800 tmp/ipcd/demo-client         
+	   0       1 r-        0 /dev/null
+	   1   65544 -w        0 /data/var/tmp/ipcd/demo-client.log
+	   2   65544 -w        0 /data/var/tmp/ipcd/demo-client.log
+	   0s      1 <procnto>:1
+	   1s 20762646 <audio-srv>:1
+21139481 proc/boot/pidin              
+	   0  143370 r-        0 (pipe)
+	   1  143370 -w        0 (pipe)
+	   2  143370 -w        0 (pipe)
+	   0s      1 <procnto>:1

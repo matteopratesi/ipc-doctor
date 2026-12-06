@@ -32,7 +32,8 @@ capture() {
 }
 
 capture threads.txt 'pidin -F "%a %b %N %h %J %B"'
-capture threads-v.txt 'pidin -v -F "%a %b %N %h %J %B"'
+# The command of the tool, in RemoteScript.kt: keep the two the same.
+capture threads-v.txt 'pidin -v -F "%a %b %N %h %J %60B"'
 capture channels.txt 'pidin channels'
 # pidin fds may block on a deadlocked server. A timeout fails the capture:
 # an incomplete fds.txt cannot become test data.
