@@ -306,3 +306,87 @@ pidin -p config-srv -F "%a %b %N %h %J %B"
 demo-client is not in the cycle: it waits behind it. Stopping it frees nothing.
 
 The other REPLY rows of step 6 are normal waits. `ksh`, the shell on the serial console, waits for `devc-ser8250`, the serial driver, until there is input. `pidin` waits for pid 1, the process manager. Neither server has a row in that list: none of their threads waits for another process, so they can reply. REPLY alone is not a fault, and neither is SEND, a normal step on a busy server. The fault is a wait that no thread can end.
+
+## 8. Deadlock or slow server?
+
+A server that is still working on a request also leaves its clients in REPLY. Three checks tell the two cases apart.
+
+The first is the cycle. In a deadlock each thread of the cycle waits for another one of the same cycle, and none of them runs or sleeps: none can take the step that frees the others. A slow chain ends at a thread that waits for nobody.
+
+The second is the queues of the channels. `pidin channels` prints, for each channel, how many threads wait on it:
+
+```sh
+# on the target
+pidin channels
+```
+
+```text
+     pid tid name
+...
+   49157   1 proc/boot/devc-ser8250
+		00000001: flags 0000004a PulseQ 0 SendQ 0 ReceiveQ 1 ReplyQ 1 Type -
+...
+ 2318358   1 tmp/ipcd/audio-srv
+		00000001: flags 0000004a PulseQ 0 SendQ 1 ReceiveQ 0 ReplyQ 1 Type -
+ 2342935   1 tmp/ipcd/config-srv
+		00000001: flags 0000004a PulseQ 0 SendQ 0 ReceiveQ 0 ReplyQ 1 Type -
+ 2367512   1 tmp/ipcd/demo-client
+...
+```
+
+The channel id is in hex. On the channel of audio-srv, `SendQ 1` is config-srv, waiting to be received; `ReceiveQ 0`: no thread of audio-srv receives; `ReplyQ 1` is demo-client, waiting for a reply. On config-srv, `ReplyQ 1` is audio-srv. The serial driver, for comparison, has `ksh` in `ReplyQ` and a free thread in `ReceiveQ`.
+
+With `-v`, Blocked also names the server, and after its pid gives the connection id of the client, the channel and the connection id on the server side. `-v` cuts the value to the column, so widen it with `%60B`:
+
+```sh
+# on the target
+pidin -v -F "%a %b %N %h %J %60B" | grep -E "STATE|SEND|REPLY"
+```
+
+The third check is a second look. Run the filter of step 6 again:
+
+```sh
+# on the target
+pidin -F "%a %b %N %h %J %B" | grep -E "STATE|SEND|REPLY"
+```
+
+```text
+     pid tid name               thread name          STATE          Blocked
+   57351   1 ksh                1                    REPLY          49157
+ 2318358   1 audio-srv          rx-0                 REPLY          2342935
+ 2342935   1 config-srv         rx-0                 SEND           2318358
+ 2367512   1 demo-client        main                 REPLY          2318358
+ 2838549   1 pidin              1                    REPLY          1
+...
+```
+
+The demo rows have the same pids and states; only `pidin` is new. This alone proves nothing: a busy server can show the same wait twice. It only rules out a wait that was about to end. The proof is the cycle: the calls of the demo set no timeout, so its threads stay blocked until one of its processes is stopped.
+
+Now compare a chain that is only slow. In `slow-chain`, audio-srv has two threads, and config-srv waits before it answers:
+
+```bash
+./scripts/scenario.sh slow-chain
+```
+
+```text
+     pid tid name               thread name          STATE          Blocked
+ 3190806   1 audio-srv          rx-0                 RECEIVE        1
+ 3190806   2 audio-srv          rx-1                 REPLY          3215383
+ 3215383   1 config-srv         rx-0                 NANOSLEEP
+ 3239960   1 demo-client        main                 REPLY          3190806
+```
+
+As in the deadlock, demo-client waits for audio-srv and audio-srv `rx-1` waits for config-srv. But config-srv is in NANOSLEEP: it waits for nobody, and replies when it wakes up. And audio-srv has `rx-0` free in RECEIVE. Print the demo threads again, until the demo-client row is gone:
+
+```bash
+./scripts/scenario.sh status
+```
+
+```text
+     pid tid name               thread name          STATE          Blocked
+ 3190806   1 audio-srv          rx-0                 RECEIVE        1
+ 3190806   2 audio-srv          rx-1                 RECEIVE        1
+ 3215383   1 config-srv         rx-0                 RECEIVE        1
+```
+
+The chain ended by itself, and the three threads of the servers are free again.
