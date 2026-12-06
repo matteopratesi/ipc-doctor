@@ -108,7 +108,7 @@ class ViewModelTest {
             listOf("Threads", "1"),
             listOf("Thread list", "complete"),
             listOf("Channel 1", "flags 0000004a, SendQ 1, ReceiveQ 0, ReplyQ 1, PulseQ 0"),
-            listOf("Thread 1", "\"rx-0\", REPLY, config-srv(6524951) 2s-1-1s"),
+            listOf("Thread 1", "\"rx-0\", REPLY, Blocked (pidin): config-srv(6524951) 2s-1-1s"),
         )
         assertEquals(process, node(state, "p-6508566").data.detail)
         val victim = listOf(

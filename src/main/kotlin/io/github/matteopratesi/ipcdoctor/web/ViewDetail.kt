@@ -91,8 +91,11 @@ internal object ViewDetail {
     private fun waitsFor(wait: BlockedWait): String? =
         wait.on?.let { ThreadLine.of(wait).removePrefix(ThreadLine.of(wait.copy(on = null)) + " on ") }
 
-    private fun threadLine(thread: ThreadInfo): String =
-        "\"${thread.name}\", ${thread.state}" + if (thread.blockedRaw.isEmpty()) "" else ", ${thread.blockedRaw}"
+    // The text of pidin with the label of its row in the details of the thread.
+    private fun threadLine(thread: ThreadInfo): String {
+        val blocked = thread.blockedRaw.takeIf { it.isNotEmpty() }?.let { ", $BLOCKED: $it" } ?: ""
+        return "\"${thread.name}\", ${thread.state}$blocked"
+    }
 
     private fun row(label: String, value: String): List<String> = listOf(label, Text.value(value))
 
