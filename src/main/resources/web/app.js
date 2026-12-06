@@ -45,6 +45,7 @@
   const shown = {
     state: null,
     text: null,
+    graph: null,
     key: null,
     connected: true,
     selected: null,
@@ -300,9 +301,15 @@
     fitTo(cy.elements(), 0);
   }
 
-  // The nodes move, and the view fits them, only when the view or its layout key changes.
+  // The nodes move, and the view fits them, only when the view or its layout key changes. The
+  // state changes at every sample, for its number: the graph, often not, and then nothing is done.
   function drawGraph(graph) {
     const all = page.all.checked;
+    const text = (all ? 'all ' : 'active ') + JSON.stringify(graph);
+    if (text === shown.graph) {
+      return;
+    }
+    shown.graph = text;
     const nodes = all ? graph.nodes : graph.nodes.filter(inView);
     const edges = all ? graph.edges : graph.edges.filter(inView);
     const key = all ? 'all ' + graph.layout.all : 'active ' + graph.layout.active;
