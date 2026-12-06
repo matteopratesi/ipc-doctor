@@ -193,14 +193,16 @@ step() {
   [[ -n $dry_run ]] || "$@"
 }
 
-# Printed as written: the value of IPCD_SSH is a path on this machine.
+# Printed as written: the value of IPCD_SSH is a path on this machine. Steps 2
+# and 8 name watch by its pid: in the shell where one types them, %1 can be
+# another job.
 # shellcheck disable=SC2016
 ssh_var='"$IPCD_SSH"'
 play="$IPCD_REMOTE_DIR/demo-client play"
 
 [[ -n $dry_run ]] || check_ready
 step 1 'Start the two servers' './scripts/scenario.sh ok-idle' start_scenario ok-idle
-step 2 'Watch the target' "$TOOL watch --ssh-command $ssh_var --http-port $port &" start_watch
+step 2 'Watch the target' "$TOOL watch --ssh-command $ssh_var --http-port $port & watch_pid=\$!" start_watch
 step 3 'A request that works' "$ssh_var '$play'" on_target "$play"
 [[ -n $short ]] ||
   step 4 'A slow server is not a deadlock' './scripts/scenario.sh slow-chain' start_scenario slow-chain
@@ -208,4 +210,4 @@ step 5 'Two servers that send to each other' './scripts/scenario.sh msg-deadlock
 step 6 'The same answer for a script' "$TOOL check --ssh-command $ssh_var; echo \"exit=\$?\"" check_target
 [[ -n $short ]] ||
   step 7 'A mutex held across a send' './scripts/scenario.sh mixed-deadlock' start_scenario mixed-deadlock
-step 8 'Stop' './scripts/scenario.sh stop; kill %1' stop_all
+step 8 'Stop' "./scripts/scenario.sh stop; kill \"\$watch_pid\"" stop_all
