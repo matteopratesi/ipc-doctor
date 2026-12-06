@@ -203,6 +203,24 @@ class McpCliTest {
     }
 
     @Test
+    fun noChildAfterTheHookBetweenCalls() {
+        // No check in progress when the JVM shuts down: its result is in, so the next call finds
+        // the place of the check free, and must start no child all the same.
+        val replay = replay("ok-idle")
+        running(listOf("--ssh-command", "$replay", "--samples", "1")).use { mcp ->
+            mcp.send(INIT, CALL)
+            mcp.next()
+            assertEquals(TEXT_OK, mcp.next().result().text())
+            assertEquals(1, runs())
+            hooks.single()()
+            mcp.send(CALL, PING)
+            assertEquals(0, mcp.end())
+            assertEquals(1, runs())
+            assertEquals(listOf("1", "2"), mcp.lines.messages().map { it["id"].toString() })
+        }
+    }
+
+    @Test
     fun hookOnceForManyCalls() {
         running(listOf("--from", "$TESTDATA/ok-idle")).use { mcp ->
             mcp.send(INIT)
