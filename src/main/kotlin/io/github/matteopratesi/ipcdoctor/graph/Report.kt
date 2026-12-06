@@ -3,6 +3,7 @@ package io.github.matteopratesi.ipcdoctor.graph
 
 import io.github.matteopratesi.ipcdoctor.model.Sources
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
 
 /**
@@ -54,6 +55,8 @@ enum class Verdict { OK, DEADLOCK, ERROR }
  * @property waits every blocking wait of the last sample, as in [Analysis.waits].
  * @property warnings each with the number of its sample: the first [MAX_WARNINGS], then a count.
  * @property error why the check failed, only with [Verdict.ERROR]. The lists are then empty.
+ * @property warningsNotShown the warnings that [warnings] leaves out, counted by its last line. Not in the JSON,
+ *   which has that line.
  */
 @Serializable
 data class Report(
@@ -68,6 +71,7 @@ data class Report(
     val waits: List<BlockedWait> = emptyList(),
     val warnings: List<String> = emptyList(),
     val error: String? = null,
+    @Transient val warningsNotShown: Int = 0,
 ) {
     companion object {
         const val SCHEMA = "ipcdoctor.report/1"

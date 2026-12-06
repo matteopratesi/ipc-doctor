@@ -1,0 +1,256 @@
+// SPDX-License-Identifier: Apache-2.0
+package io.github.matteopratesi.ipcdoctor.mcp
+
+import io.github.matteopratesi.ipcdoctor.graph.Report
+import io.github.matteopratesi.ipcdoctor.pidin.PidinText
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.concurrent.ArrayBlockingQueue
+
+/** Why [McpServer.serve] returned. */
+internal enum class Ended { INPUT_CLOSED, INPUT_FAILED, OUTPUT_FAILED }
+
+/**
+ * A Model Context Protocol server with the single tool [CheckTool], a JSON-RPC message on each
+ * line of [input] and [output]. Three threads share a short queue: a reader of [input], which
+ * nobody waits for; the thread that calls [serve], the only one that writes to [output] and
+ * keeps the state; and the thread of the check in progress, at most one. A call that arrives
+ * during a check gets an error result. A cancelled check is interrupted and gets no answer.
+ *
+ * @param output a write that fails throws an IOException.
+ * @param check runs the check, and returns early if its thread is interrupted.
+ * @param log takes a line for standard error. Called only by the thread that serves.
+ */
+internal class McpServer(
+    private val input: InputStream,
+    private val output: OutputStream,
+    private val check: () -> Report,
+    info: ServerInfo,
+    private val log: (String) -> Unit,
+) {
+    private val protocol = Protocol(info)
+    private val events = ArrayBlockingQueue<Event>(QUEUE)
+
+    // Set when serve returns: from then on the other threads put no event.
+    @Volatile
+    private var stopped = false
+
+    // The call whose check runs, until its Done. These two are used only by the thread that serves.
+    private var running: Running? = null
+    private var inputEnded = false
+
+    /**
+     * Serves until the input ends and the check in progress is answered, or until a read or a
+     * write fails: then the check in progress is interrupted. Called once.
+     */
+    fun serve(): Ended {
+        val reader = Thread(::read, "mcp-input")
+        // A read of standard input cannot be stopped: the JVM does not wait for this thread.
+        reader.isDaemon = true
+        reader.start()
+        try {
+            return loop()
+        } finally {
+            stop()
+        }
+    }
+
+    private fun loop(): Ended {
+        while (!inputEnded || running != null) {
+            try {
+                val event: Event = events.take()
+                when (event) {
+                    is Event.Line -> line(event.bytes)
+                    Event.TooLong -> write(TOO_LONG)
+                    is Event.Done -> done(event)
+                    Event.InputClosed -> inputEnded = true
+                    is Event.InputFailed -> return inputFailed(event.error)
+                }
+            } catch (ignored: IOException) {
+                // Only a write to the output throws it on this thread.
+                return Ended.OUTPUT_FAILED
+            }
+        }
+        return Ended.INPUT_CLOSED
+    }
+
+    // A failure while serving a line is an internal error of that request: the server goes on.
+    // RuntimeException only: an IOException is a failed write, and an Error ends the server.
+    private fun line(bytes: ByteArray) {
+        var id: JsonPrimitive? = null
+        try {
+            when (val incoming = JsonRpc.read(bytes)) {
+                is Incoming.Request -> {
+                    id = incoming.id
+                    request(incoming)
+                }
+                is Incoming.Notification -> notification(incoming)
+                is Incoming.Invalid -> write(invalid(incoming))
+                Incoming.Ignored -> Unit
+            }
+        } catch (e: RuntimeException) {
+            log(internalError(e))
+            id?.let { write(wire(JsonRpc.error(it, JsonRpc.INTERNAL_ERROR, INTERNAL_ERROR))) }
+        }
+    }
+
+    private fun invalid(invalid: Incoming.Invalid): ByteArray =
+        WITHOUT_ID[invalid] ?: wire(JsonRpc.error(invalid.id, invalid.code, invalid.message))
+
+    private fun request(request: Incoming.Request) {
+        when (val answer = protocol.answer(request)) {
+            is Answer.Reply -> write(wire(answer.message))
+            is Answer.Call -> call(answer)
+        }
+    }
+
+    // A single check at a time: a call during another gets an error result at once.
+    private fun call(call: Answer.Call) {
+        if (running != null) return write(result(call.id, CheckTool.BUSY, call.era))
+        val next = Running(call.id, call.era)
+        try {
+            next.thread = Thread({ perform(next) }, "mcp-check")
+            next.thread.isDaemon = true
+            next.thread.start()
+        } catch (ignored: OutOfMemoryError) {
+            // No thread could be started for the check.
+            return write(result(call.id, CheckTool.OUT_OF_MEMORY, call.era))
+        }
+        running = next
+    }
+
+    // Only the cancellation of the call in progress is served: its check is interrupted, and its
+    // answer dropped. The id must be the same, of the same type: "2" is not 2.
+    private fun notification(notification: Incoming.Notification) {
+        if (notification.method != CANCELLED) return
+        val call = running ?: return
+        if (notification.params["requestId"] != call.id) return
+        call.cancelled = true
+        call.thread.interrupt()
+    }
+
+    private fun done(done: Event.Done) {
+        running = null
+        val call = done.call
+        if (call.cancelled) return
+        val text = done.text
+        if (text != null) {
+            write(result(call.id, text, call.era))
+        } else {
+            log(internalError(done.error))
+            write(wire(JsonRpc.error(call.id, JsonRpc.INTERNAL_ERROR, INTERNAL_ERROR)))
+        }
+    }
+
+    // On the check thread. Every outcome must reach the loop as a single Done, whatever the check
+    // throws: without it, the call would stay in progress, and no other check could run.
+    private fun perform(call: Running) {
+        val done = try {
+            Event.Done(call, CheckTool.text(check()), null)
+        } catch (ignored: OutOfMemoryError) {
+            // The stack is unwound: what the check held can be collected.
+            Event.Done(call, CheckTool.OUT_OF_MEMORY, null)
+        } catch (e: Throwable) {
+            Event.Done(call, null, e)
+        }
+        send(done)
+    }
+
+    // On the reader thread: the lines, then the end of the input or its failure. Whatever the
+    // read throws reaches the loop, which would otherwise wait for the input for ever.
+    private fun read() {
+        val lines = LineReader(input, MAX_LINE_BYTES)
+        try {
+            while (true) {
+                val event = when (val line = lines.next()) {
+                    is LineReader.Line.Text -> Event.Line(line.bytes)
+                    LineReader.Line.TooLong -> Event.TooLong
+                    LineReader.Line.End -> Event.InputClosed
+                }
+                if (!send(event) || event == Event.InputClosed) return
+            }
+        } catch (e: Throwable) {
+            send(Event.InputFailed(e))
+        }
+    }
+
+    // Puts [event], waiting for room even if the thread is interrupted, then sets the interrupt
+    // flag again. False once serve has returned: nobody takes events then.
+    private fun send(event: Event): Boolean {
+        var interrupted = false
+        try {
+            while (!stopped) {
+                try {
+                    events.put(event)
+                    return true
+                } catch (ignored: InterruptedException) {
+                    interrupted = true
+                }
+            }
+            return false
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt()
+        }
+    }
+
+    // An exception is a failed read. An Error, such as running out of memory, ends the server.
+    private fun inputFailed(error: Throwable): Ended = if (error is Exception) Ended.INPUT_FAILED else throw error
+
+    // A thread blocked on a full queue gets room, and puts at most one more event.
+    private fun stop() {
+        stopped = true
+        running?.thread?.interrupt()
+        events.clear()
+    }
+
+    private fun result(id: JsonPrimitive, text: ToolText, era: Era): ByteArray =
+        wire(JsonRpc.result(id, protocol.toolResult(text, era)))
+
+    private fun write(bytes: ByteArray) {
+        output.write(bytes)
+        output.flush()
+    }
+
+    private fun wire(message: JsonObject): ByteArray = JsonRpc.wire(message)
+
+    private fun internalError(e: Throwable?): String = "internal error: " + PidinText.printable(e.toString())
+
+    /** A call whose check runs. Used only by the thread that serves. */
+    private class Running(val id: JsonPrimitive, val era: Era) {
+        lateinit var thread: Thread
+        var cancelled = false
+    }
+
+    private sealed interface Event {
+        class Line(val bytes: ByteArray) : Event
+
+        data object TooLong : Event
+
+        data object InputClosed : Event
+
+        class InputFailed(val error: Throwable) : Event
+
+        /** The end of a check: its text, or what it threw. */
+        class Done(val call: Running, val text: ToolText?, val error: Throwable?) : Event
+    }
+
+    companion object {
+        /** The longest input line, in bytes without the newline. */
+        const val MAX_LINE_BYTES = 262144
+
+        // Lines waiting to be served: the memory held stays within QUEUE lines of MAX_LINE_BYTES.
+        private const val QUEUE = 8
+        private const val CANCELLED = "notifications/cancelled"
+        private const val INTERNAL_ERROR = "Internal error"
+
+        // The errors without an id are the same each time.
+        private val TOO_LONG =
+            JsonRpc.wire(JsonRpc.error(null, JsonRpc.INVALID_REQUEST, "Invalid Request: message too long"))
+        private val WITHOUT_ID = listOf(JsonRpc.NOT_JSON, JsonRpc.INVALID_WITHOUT_ID).associateWith {
+            JsonRpc.wire(JsonRpc.error(null, it.code, it.message))
+        }
+    }
+}

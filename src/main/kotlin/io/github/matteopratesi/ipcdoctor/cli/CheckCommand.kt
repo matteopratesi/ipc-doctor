@@ -16,6 +16,11 @@ import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.types.choice
 import com.github.ajalt.clikt.parameters.types.int
 import com.github.ajalt.clikt.parameters.types.restrictTo
+import io.github.matteopratesi.ipcdoctor.cli.CheckSource.DEFAULT_INTERVAL_MS
+import io.github.matteopratesi.ipcdoctor.cli.CheckSource.DEFAULT_SAMPLES
+import io.github.matteopratesi.ipcdoctor.cli.CheckSource.MAX_DIRS
+import io.github.matteopratesi.ipcdoctor.cli.CheckSource.MAX_INTERVAL_MS
+import io.github.matteopratesi.ipcdoctor.cli.CheckSource.MAX_SAMPLES
 import io.github.matteopratesi.ipcdoctor.collect.CaptureDirSource
 import io.github.matteopratesi.ipcdoctor.collect.Sample
 import io.github.matteopratesi.ipcdoctor.collect.SampleSource
@@ -131,18 +136,8 @@ internal class CheckCommand(private val out: PrintStream, private val host: Host
         return EXIT_ERROR
     }
 
-    private fun usageProblem(): String? {
-        val sources = listOf(from.isNotEmpty(), destination != null, transport.sshCommand != null).count { it }
-        val sampling = samples != null || intervalMs != null || transport.sampleOptionsGiven()
-        return when {
-            sources == 0 -> "give --from <dir>, a destination or --ssh-command <executable>"
-            sources > 1 -> "give only one of --from, a destination and --ssh-command"
-            from.size > MAX_DIRS -> "at most $MAX_DIRS directories with --from"
-            destination == null && transport.sshOptionsGiven() -> "-p, -i and -o go only with a destination"
-            from.isNotEmpty() && sampling -> "--samples, --interval-ms, --timeout and --no-fds do not go with --from"
-            else -> null
-        }
-    }
+    private fun usageProblem(): String? =
+        CheckSource.problem(from.size, destination != null, transport, samples != null || intervalMs != null)
 
     // Standard output first, then the report file. The exit status, or EXIT_ERROR if a write failed.
     private fun output(report: Report, gate: ShutdownGate): Int {
@@ -173,11 +168,6 @@ internal class CheckCommand(private val out: PrintStream, private val host: Host
     private companion object {
         const val TEXT = "text"
         const val JSON = "json"
-        const val MAX_DIRS = 100
-        const val DEFAULT_SAMPLES = 2
-        const val MAX_SAMPLES = 100
-        const val DEFAULT_INTERVAL_MS = 1000
-        const val MAX_INTERVAL_MS = 60_000
     }
 }
 
