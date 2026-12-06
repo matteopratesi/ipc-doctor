@@ -147,7 +147,7 @@ internal object Classes {
     /**
      * For a process, from the roles of its threads: deadlock with a thread in a confirmed cycle, then
      * unconfirmed with one in another cycle, then victim with one behind a cycle. [below]: on the
-     * ring of the default view, under its centre, with the title under the box.
+     * ring, under its centre, with the title under the box.
      */
     fun process(roles: Collection<Role>, partial: Boolean, below: Boolean, idle: Boolean): String {
         val mark = when {
@@ -288,7 +288,7 @@ internal class ViewGraph private constructor(private val analysis: Analysis, rep
     }
 
     // A box for each process drawn, by pid, with its threads drawn, by tid. The default view leaves
-    // out the idle ones.
+    // out the idle ones; the view of every process puts them on shelves, under the ring of the others.
     private fun place(selection: Selection): Placements {
         val all = ArrayList<GraphLayout.Box>()
         val active = ArrayList<GraphLayout.Box>()
@@ -300,7 +300,8 @@ internal class ViewGraph private constructor(private val analysis: Analysis, rep
             all += GraphLayout.Box(id, ids)
             if (!idleProcess[p]) active += GraphLayout.Box(id, ids.filterIndexed { i, _ -> !idleThread[threads[i]] })
         }
-        return Placements(GraphLayout.place(active, ring = true), GraphLayout.place(all, ring = false))
+        val ring = active.mapTo(HashSet()) { it.id }
+        return Placements(GraphLayout.place(active, ring), GraphLayout.place(all, ring))
     }
 
     // In the thread list, and not the pidin that took the sample: a pidin that no wait names.

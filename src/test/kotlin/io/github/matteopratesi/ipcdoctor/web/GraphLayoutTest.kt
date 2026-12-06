@@ -12,8 +12,8 @@ class GraphLayoutTest {
     fun sameBoxesSamePositions() {
         val sizes = listOf(3, 0, 7, MAX_THREADS, 1, 12)
         for (ring in listOf(true, false)) {
-            val first = GraphLayout.place(boxes(sizes), ring)
-            val second = GraphLayout.place(boxes(sizes), ring)
+            val first = place(boxes(sizes), ring)
+            val second = place(boxes(sizes), ring)
             assertEquals(first.at, second.at)
             assertEquals(first.key, second.key)
         }
@@ -44,17 +44,17 @@ class GraphLayoutTest {
     @Test
     fun theRing() {
         // No box; one box at the origin; two side by side, the first one on the left.
-        for (ring in listOf(true, false)) assertEquals(emptyMap(), GraphLayout.place(emptyList(), ring).at)
-        assertEquals(mapOf("p-1" to Point(0, 0)), GraphLayout.place(boxes(listOf(0)), ring = true).at)
-        val two = GraphLayout.place(boxes(listOf(1, 1)), ring = true).at
+        for (ring in listOf(true, false)) assertEquals(emptyMap(), place(emptyList(), ring).at)
+        assertEquals(mapOf("p-1" to Point(0, 0)), place(boxes(listOf(0)), ring = true).at)
+        val two = place(boxes(listOf(1, 1)), ring = true).at
         assertEquals(two.getValue("p-1").y, two.getValue("p-2").y)
         assertTrue(two.getValue("p-1").x < two.getValue("p-2").x)
         // From three on, the first one at the top, or right of the top with a multiple of four.
-        val three = GraphLayout.place(boxes(listOf(1, 1, 1)), ring = true).at
+        val three = place(boxes(listOf(1, 1, 1)), ring = true).at
         assertEquals(0, three.getValue("p-1").x)
         assertTrue(three.getValue("p-1").y < 0)
         for (count in 3..GraphLayout.MAX_RING) {
-            val at = GraphLayout.place(boxes(List(count) { 1 }), ring = true).at
+            val at = place(boxes(List(count) { 1 }), ring = true).at
             val centres = (1..count).map { at.getValue("p-$it") }
             assertTrue(centres.none { it.y == 0 }, "$count")
             assertTrue(centres.first().y < 0, "$count")
@@ -69,34 +69,47 @@ class GraphLayoutTest {
         val random = Random(SEED)
         for (count in 1..GraphLayout.MAX_RING) {
             for (sizes in cases(count, random)) {
-                val placed = GraphLayout.place(boxes(sizes), ring = true)
+                val placed = place(boxes(sizes), ring = true)
                 val lower = boxes(sizes).map { it.id }.filterTo(HashSet()) { placed.at.getValue(it).y > 0 }
                 assertEquals(lower, placed.below, "$sizes")
             }
         }
         // None on shelves.
-        assertEquals(emptySet(), GraphLayout.place(boxes(List(GraphLayout.MAX_RING + 1) { 1 }), ring = true).below)
-        assertEquals(emptySet(), GraphLayout.place(boxes(listOf(1, 1, 1)), ring = false).below)
+        assertEquals(emptySet(), place(boxes(List(GraphLayout.MAX_RING + 1) { 1 }), ring = true).below)
+        assertEquals(emptySet(), place(boxes(listOf(1, 1, 1)), ring = false).below)
     }
 
     @Test
     fun shelvesFromTheLeft() {
-        val at = GraphLayout.place(boxes(List(GraphLayout.MAX_RING + 1) { 0 }), ring = true).at
+        val at = place(boxes(List(GraphLayout.MAX_RING + 1) { 0 }), ring = true).at
         val centres = (1..GraphLayout.MAX_RING + 1).map { at.getValue("p-$it") }
         val cell = GraphLayout.extent(0)
         assertEquals(Point(cell.width / 2, cell.height / 2), centres.first())
         assertEquals(centres[0].y, centres[1].y)
         assertEquals(cell.width + GraphLayout.GAP, centres[1].x - centres[0].x)
         // A new shelf past SHELF_WIDTH.
-        val wide = GraphLayout.place(boxes(List(GraphLayout.MAX_RING + 1) { MAX_THREADS }), ring = true).at
+        val wide = place(boxes(List(GraphLayout.MAX_RING + 1) { MAX_THREADS }), ring = true).at
         val box = GraphLayout.extent(MAX_THREADS)
         assertEquals(box.height + GraphLayout.GAP, wide.getValue("p-2").y - wide.getValue("p-1").y)
         assertEquals(wide.getValue("p-1").x, wide.getValue("p-2").x)
     }
 
     @Test
+    fun ringAboveTheShelves() {
+        val random = Random(SEED)
+        repeat(MIXED_ROUNDS) {
+            val all = boxes(List(random.nextInt(1, MAX_MIXED + 1)) { random.nextInt(MAX_THREADS + 1) })
+            val count = random.nextInt(minOf(all.size, GraphLayout.MAX_RING) + 1)
+            assertMixed(all, all.shuffled(random).take(count).mapTo(HashSet()) { it.id })
+        }
+        // More than MAX_RING: every box on shelves, as before.
+        val many = boxes(List(GraphLayout.MAX_RING + 2) { 1 })
+        assertEquals(place(many, ring = false).at, GraphLayout.place(many, ids(many.drop(1))).at)
+    }
+
+    @Test
     fun threadsInColumns() {
-        val placed = GraphLayout.place(boxes(listOf(GraphLayout.ROWS + 1)), ring = false).at
+        val placed = place(boxes(listOf(GraphLayout.ROWS + 1)), ring = false).at
         val first = placed.getValue("t-1-1")
         assertEquals(Point(first.x, first.y + GraphLayout.CELL_HEIGHT), placed.getValue("t-1-2"))
         assertEquals(Point(first.x + GraphLayout.CELL_WIDTH, first.y), placed.getValue("t-1-${GraphLayout.ROWS + 1}"))
@@ -117,8 +130,12 @@ class GraphLayoutTest {
         assertNotEquals(key, GraphLayout.key(listOf("p-1", "t-1-1")))
         assertNotEquals(key, GraphLayout.key(listOf("p-1", "t-1-1", "p-3")))
         assertNotEquals(GraphLayout.key(listOf("a", "bc")), GraphLayout.key(listOf("ab", "c")))
-        val placed = GraphLayout.place(boxes(listOf(2, 0)), ring = true)
-        assertEquals(GraphLayout.key(listOf("p-1", "t-1-1", "t-1-2", "p-2")), placed.key)
+        val ids = listOf("p-1", "t-1-1", "t-1-2", "p-2")
+        assertEquals(GraphLayout.key(ids, listOf("p-1", "p-2")), place(boxes(listOf(2, 0)), ring = true).key)
+        assertEquals(GraphLayout.key(ids), place(boxes(listOf(2, 0)), ring = false).key)
+        // The same nodes with another ring: another key.
+        assertNotEquals(GraphLayout.key(ids), GraphLayout.key(ids, listOf("p-1", "p-2")))
+        assertNotEquals(GraphLayout.key(ids, listOf("p-1")), GraphLayout.key(ids, listOf("p-2")))
         // Equal if and only if the sets of ids are equal.
         val random = Random(SEED)
         val pool = (1..KEY_POOL).map { "t-1-$it" }
@@ -128,6 +145,12 @@ class GraphLayoutTest {
             for (j in sets.indices) assertEquals(sets[i] == sets[j], keys[i] == keys[j], "$i $j")
         }
     }
+
+    // With [ring], every box on the ring, up to MAX_RING, as in the default view; else on shelves.
+    private fun place(boxes: List<GraphLayout.Box>, ring: Boolean): GraphLayout.Placed =
+        GraphLayout.place(boxes, if (ring) ids(boxes) else emptySet())
+
+    private fun ids(boxes: List<GraphLayout.Box>): Set<String> = boxes.mapTo(HashSet()) { it.id }
 
     // A box with the threads of each size, by pid and tid: p-1 with t-1-1, t-1-2, then p-2.
     private fun boxes(sizes: List<Int>): List<GraphLayout.Box> = sizes.mapIndexed { i, size ->
@@ -144,7 +167,10 @@ class GraphLayoutTest {
     // Every node placed, no two boxes closer than GAP but for rounding, each thread in its box and
     // apart from the other threads, coordinates bounded. One assertion for each check: the messages
     // are long.
-    private fun assertPlaced(boxes: List<GraphLayout.Box>, ring: Boolean, what: String) {
+    private fun assertPlaced(boxes: List<GraphLayout.Box>, ring: Boolean, what: String) =
+        assertPlaced(boxes, if (ring) ids(boxes) else emptySet(), what)
+
+    private fun assertPlaced(boxes: List<GraphLayout.Box>, ring: Set<String>, what: String) {
         val placed = GraphLayout.place(boxes, ring)
         val ids = boxes.flatMap { listOf(it.id) + it.threads }
         assertEquals(ids.toSet(), placed.at.keys, what)
@@ -164,6 +190,36 @@ class GraphLayoutTest {
             cells.all(inner::contains) && !overlap
         }
         assertEquals(emptyList(), badBoxes, what)
+    }
+
+    // No overlap, the same places for the same boxes, the ring at the top left and the shelves under
+    // it. The ring is that of its boxes alone, moved, with the titles under the same boxes as in the
+    // default view, where the boxes have fewer threads.
+    private fun assertMixed(all: List<GraphLayout.Box>, ring: Set<String>) {
+        val what = "${all.map { it.threads.size }}, ring $ring"
+        assertPlaced(all, ring, what)
+        val placed = GraphLayout.place(all, ring)
+        val again = GraphLayout.place(all, ring)
+        assertEquals(placed.at, again.at, what)
+        assertEquals(placed.key, again.key, what)
+        val (onRing, shelved) = all.partition { it.id in ring }
+        if (onRing.isEmpty() || shelved.isEmpty()) return
+        val rect = { box: GraphLayout.Box ->
+            val extent = GraphLayout.extent(box.threads.size)
+            Rect.around(placed.at.getValue(box.id), extent.width, extent.height)
+        }
+        assertEquals(0, onRing.minOf { rect(it).left }, what)
+        assertEquals(0, onRing.minOf { rect(it).top }, what)
+        assertEquals(onRing.maxOf { rect(it).bottom } + GraphLayout.GAP, shelved.minOf { rect(it).top }, what)
+        assertEquals(0, shelved.minOf { rect(it).left }, what)
+        val alone = GraphLayout.place(onRing, ring).at
+        val shifts = onRing.map { box ->
+            val (moved, centred) = placed.at.getValue(box.id) to alone.getValue(box.id)
+            Point(moved.x - centred.x, moved.y - centred.y)
+        }
+        assertEquals(1, shifts.toSet().size, what)
+        val fewer = onRing.map { GraphLayout.Box(it.id, it.threads.take(1)) }
+        assertEquals(GraphLayout.place(fewer, ring).below, placed.below, what)
     }
 
     private class Rect(val left: Int, val top: Int, val right: Int, val bottom: Int) {
@@ -193,6 +249,8 @@ class GraphLayoutTest {
         const val MAX_THREADS = 40
         const val MAX_BOXES = 200
         const val KEY_POOL = 12
+        const val MIXED_ROUNDS = 300
+        const val MAX_MIXED = 30
         const val KEY_SETS = 300
         const val BOUND = 1_000_000
 

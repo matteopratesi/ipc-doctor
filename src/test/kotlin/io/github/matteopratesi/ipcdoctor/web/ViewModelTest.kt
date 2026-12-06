@@ -538,8 +538,8 @@ class ViewModelTest {
             }
         }
         val keys = state.graph.layout
-        assertEquals(GraphLayout.key(active(state)), keys.active, "$what: key of the default view")
-        assertEquals(GraphLayout.key(ids), keys.all, "$what: key of every node")
+        assertEquals(GraphLayout.key(active(state), ring(state)), keys.active, "$what: key of the default view")
+        assertEquals(GraphLayout.key(ids, ring(state)), keys.all, "$what: key of every node")
         // In each view, the nodes without children in it are at different places.
         val shown = nodes.filter { it.at != null }
         for ((view, at) in listOf(shown to { n: NodeView -> n.at }, nodes to { n: NodeView -> n.atAll })) {
@@ -594,6 +594,12 @@ class ViewModelTest {
 
     private fun active(state: ViewState): List<String> =
         state.graph.nodes.filter { "idle" !in classes(it.classes) }.map { it.data.id }
+
+    // The boxes of the default view, if they go on a ring: in the view of every process too.
+    private fun ring(state: ViewState): List<String> {
+        val boxes = state.graph.nodes.filter { it.data.parent == null && "idle" !in classes(it.classes) }
+        return if (boxes.size <= GraphLayout.MAX_RING) boxes.map { it.data.id } else emptyList()
+    }
 
     private fun node(state: ViewState, id: String): NodeView = state.graph.nodes.single { it.data.id == id }
 

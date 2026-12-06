@@ -200,15 +200,6 @@
     return !hasClass(element, 'idle');
   }
 
-  // In "All processes" the boxes are on shelves: every title goes above its box.
-  function onShelves(node) {
-    if (!hasClass(node, 'below')) {
-      return node;
-    }
-    const classes = node.classes.split(' ').filter((name) => name !== 'below').join(' ');
-    return Object.assign({}, node, { classes: classes });
-  }
-
   // The graph and the cycles of a sample older than the strip: faded, and the cycles say so.
   function fade(stale) {
     page.graph.classList.toggle('dim', stale);
@@ -312,7 +303,7 @@
   // The nodes move, and the view fits them, only when the view or its layout key changes.
   function drawGraph(graph) {
     const all = page.all.checked;
-    const nodes = all ? graph.nodes.map(onShelves) : graph.nodes.filter(inView);
+    const nodes = all ? graph.nodes : graph.nodes.filter(inView);
     const edges = all ? graph.edges : graph.edges.filter(inView);
     const key = all ? 'all ' + graph.layout.all : 'active ' + graph.layout.active;
     const moved = key !== shown.key;
