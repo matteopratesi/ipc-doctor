@@ -161,7 +161,8 @@ internal object JsonRpc {
         return meta == null || meta is JsonObject
     }
 
-    private fun string(element: JsonElement?): String? = (element as? JsonPrimitive)?.takeIf { it.isString }?.content
+    /** The content of [element] if it is a JSON string: the parser also takes unquoted values. */
+    fun string(element: JsonElement?): String? = (element as? JsonPrimitive)?.takeIf { it.isString }?.content
 
     private fun hex(c: Char, shift: Int): Byte = HEX[(c.code shr shift) and 0xf].code.toByte()
 }
