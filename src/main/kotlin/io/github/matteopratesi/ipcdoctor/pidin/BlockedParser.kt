@@ -9,7 +9,7 @@ import io.github.matteopratesi.ipcdoctor.model.Wait
 data class Blocked(val wait: Wait?, val warning: String? = null)
 
 /**
- * Reads the Blocked column of `pidin -F "%a %b %N %h %J %B"`, with or without `-v`.
+ * Reads the Blocked column of `pidin -F "%a %b %N %h %J %B"`, of any width, with or without `-v`.
  * Numbers are decimal. A value that may be cut never gives a number that may be incomplete.
  */
 object BlockedParser {

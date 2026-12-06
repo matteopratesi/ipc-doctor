@@ -44,16 +44,19 @@ application {
 tasks.test {
     useJUnitPlatform()
     val testdata = layout.projectDirectory.dir("testdata/pidin")
+    val captureScript = layout.projectDirectory.file("scripts/capture.sh")
     val scratch = layout.buildDirectory.dir("tmp/test-files")
     val rawSamples = providers.environmentVariable("IPCD_RAW_SAMPLES").orElse("")
     // Not sources: without these the task stays up to date when they change.
     inputs.dir(testdata).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(captureScript).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.property("rawSamples", rawSamples)
     // The files that RawSamplesTest reads. A directory that does not exist is no error here: the tests fail.
     if (rawSamples.get().isNotEmpty()) {
         inputs.files(rawSamples).withPropertyName("rawSampleFiles").withPathSensitivity(PathSensitivity.RELATIVE)
     }
     systemProperty("ipcd.testdata", testdata.asFile.path)
+    systemProperty("ipcd.captureScript", captureScript.asFile.path)
     systemProperty("ipcd.version", version.toString())
     systemProperty("java.io.tmpdir", scratch.get().asFile.path)
     doFirst { scratch.get().asFile.mkdirs() }

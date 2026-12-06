@@ -216,6 +216,40 @@ class TestdataTest {
     }
 
     @Test
+    fun verboseWaitsWithLongPids() {
+        val msg = snapshot("msg-deadlock-long-pid", true)
+        assertEquals(
+            listOf(
+                Wait.OnProcess(REPLY, 20787223, "config-srv", ConnId(2, true), 1, ConnId(1, true)),
+                Wait.OnProcess(SEND, 20762646, "audio-srv", ConnId(1, true), 1, ConnId(1, true)),
+                Wait.OnProcess(REPLY, 20762646, "audio-srv", ConnId(1, true), 1, ConnId(2, true)),
+            ),
+            listOf(20762646, 20787223, 20811800).map { msg.process(it).threads.single().wait },
+        )
+        val mixed = snapshot("mixed-deadlock-long-pid", true)
+        assertEquals(
+            listOf(
+                Wait.OnMutex("0x3b627f0008", 21487638, 3, 0),
+                Wait.OnChannel(1),
+                Wait.OnProcess(REPLY, 21512215, "config-srv", ConnId(2, true), 1, ConnId(1, true)),
+            ),
+            mixed.process(21487638).threads.map { it.wait },
+        )
+        assertEquals(
+            listOf(
+                Wait.OnProcess(REPLY, 21487638, "audio-srv", ConnId(1, true), 1, ConnId(1, true)),
+                Wait.OnProcess(REPLY, 21487638, "audio-srv", ConnId(1, true), 1, ConnId(2, true)),
+            ),
+            listOf(21512215, 21536792).map { mixed.process(it).threads.single().wait },
+        )
+        // Without -v the MUTEX value is cut after "#": the count is missing.
+        assertEquals(
+            Wait.OnMutex("0x3b627f0008", 21487638, 3),
+            snapshot("mixed-deadlock-long-pid", false).process(21487638).threads.first().wait,
+        )
+    }
+
+    @Test
     fun demoProcessesAgreeWithAndWithoutVerboseThreads() {
         for (scenario in COUNTS.keys - "baseline-idle") {
             assertEquals(demoWaits(snapshot(scenario, true)), demoWaits(snapshot(scenario, false)), scenario)
@@ -274,6 +308,8 @@ class TestdataTest {
             "mutex-deadlock" to "24 | 3 | 5 | 15 | 1 | 34: 3 / 29 / 0 / 2 | 3",
             "mixed-deadlock" to "26 | 5 | 7 | 17 | 3 | 50: 10 / 38 / 0 / 2 | 10",
             "mutex-deadlock-long-pid" to "28 | 5 | 7 | 17 | 2 | 47: 6 / 37 / 2 / 2 | 8",
+            "msg-deadlock-long-pid" to "25 | 5 | 7 | 16 | 3 | 50: 10 / 37 / 0 / 3 | 10",
+            "mixed-deadlock-long-pid" to "27 | 5 | 7 | 18 | 3 | 50: 10 / 37 / 0 / 3 | 10",
         )
     }
 }

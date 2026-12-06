@@ -150,6 +150,8 @@ class TestdataVerdictTest {
             "mutex-deadlock" to emptySet(),
             "mixed-deadlock" to emptySet(),
             "mutex-deadlock-long-pid" to setOf("57351/1 no-blocked-server-thread"),
+            "msg-deadlock-long-pid" to emptySet(),
+            "mixed-deadlock-long-pid" to emptySet(),
         )
     }
 }

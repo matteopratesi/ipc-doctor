@@ -15,7 +15,7 @@ class CollectorTest {
     @Test
     fun replayOfEachCapture() {
         val scenarios = Files.list(TESTDATA).use { list -> list.filter { Files.isDirectory(it) }.toList() }
-        assertEquals(7, scenarios.size)
+        assertEquals(9, scenarios.size)
         for (dir in scenarios) {
             val transport = Fake { exited(replay(dir, nonceOf(it))) }
             val sample = Collector(transport, 30, fds = true, nonce = { NONCE }, clock = { CLOCK }).sample(3)
