@@ -21,6 +21,7 @@ import java.net.http.HttpResponse
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermissions
+import java.util.concurrent.TimeUnit
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -275,9 +276,16 @@ class WatchCliTest {
 
     private fun url(): String = out.toString(Charsets.UTF_8).trim()
 
+    // The timeout of an HttpRequest ends with the headers: this limit holds for the body too.
     private fun state(): ViewState = HttpClient.newHttpClient().use { client ->
         val request = HttpRequest.newBuilder(URI(url() + "api/state")).build()
-        val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+        val answer = client.sendAsync(request, HttpResponse.BodyHandlers.ofString())
+        val response = try {
+            answer.get(REQUEST_SECONDS, TimeUnit.SECONDS)
+        } finally {
+            // A request still going ends here: close() would wait for it.
+            answer.cancel(true)
+        }
         assertEquals(200, response.statusCode())
         viewJson.decodeFromString(ViewState.serializer(), response.body())
     }
@@ -330,6 +338,7 @@ class WatchCliTest {
 
     private companion object {
         const val MAX_DIRS = 100
+        const val REQUEST_SECONDS = 10L
         val TESTDATA: String = System.getProperty("ipcd.testdata", "testdata/pidin")
         val MSG = "$TESTDATA/msg-deadlock"
         val IDLE = "$TESTDATA/ok-idle"

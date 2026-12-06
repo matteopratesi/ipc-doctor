@@ -6,8 +6,10 @@ import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayOutputStream
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.fail
 
 /** The command in a JVM of its own with a small heap, on files as large as [CaptureDir] reads. */
 class LargeCaptureTest {
@@ -62,16 +64,22 @@ class LargeCaptureTest {
         return text.take(lines).joinToString("") { "$it\n" }
     }
 
+    // Standard error goes to a file: the wait has a bound and needs no reader.
     private fun ipcdoctor(heap: String): Exit {
         val java = Path.of(System.getProperty("java.home"), "bin", "java").toString()
         val classpath = System.getProperty("java.class.path")
+        val err = dir.resolve("err.txt")
         val builder = ProcessBuilder(java, heap, "-cp", classpath, MAIN, "snapshot", "--from", dir.toString())
             .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+            .redirectError(err.toFile())
         // They would add lines to stderr.
         builder.environment().keys.removeAll(listOf("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS"))
         val process = builder.start()
-        val err = process.errorStream.readAllBytes().toString(Charsets.UTF_8)
-        return Exit(process.waitFor(), err)
+        if (!process.waitFor(WAIT_SECONDS, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            fail("the command did not end")
+        }
+        return Exit(process.exitValue(), Files.readString(err))
     }
 
     private data class Exit(val status: Int, val err: String)
@@ -80,6 +88,7 @@ class LargeCaptureTest {
         const val HEAP = "-Xmx256m"
         const val PID_WIDTH = 8
         const val MAIN = "io.github.matteopratesi.ipcdoctor.cli.MainKt"
+        const val WAIT_SECONDS = 120L
         val TESTDATA: String = System.getProperty("ipcd.testdata", "testdata/pidin")
     }
 }
