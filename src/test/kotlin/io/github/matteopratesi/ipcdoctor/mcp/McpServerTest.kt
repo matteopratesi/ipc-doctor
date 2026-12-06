@@ -208,7 +208,7 @@ class McpServerTest {
         }
         val log = mutableListOf<String>()
         val input = ByteArrayInputStream(lines(INIT, legacy(2, "ping")).toByteArray())
-        assertEquals(Ended.OUTPUT_FAILED, McpServer(input, failing, { OK }, INFO, log::add).serve())
+        assertEquals(Ended.OUTPUT_FAILED, McpServer(input, failing, { OK }, INFO, WAIT_NANOS, log::add).serve())
         assertEquals(emptyList(), log)
         // The check in progress is interrupted.
         val check = Held()
@@ -218,6 +218,24 @@ class McpServerTest {
             server.send(legacy(3, "ping"))
             assertEquals(Ended.OUTPUT_FAILED, server.ended())
             check.interrupted.awaitOrFail("the check was not interrupted")
+        }
+    }
+
+    @Test
+    fun outputThatBlocks() {
+        // A client that keeps standard output open and reads no more.
+        val stalled = Stalled()
+        val check = Held()
+        try {
+            live(check, stalled, outputWaitNanos = 1).use { server ->
+                server.send(modernCall("2"))
+                check.started.awaitOrFail("the check did not start")
+                server.send(legacy(3, "ping"))
+                assertEquals(Ended.OUTPUT_BLOCKED, server.ended())
+                check.interrupted.awaitOrFail("the check was not interrupted")
+            }
+        } finally {
+            stalled.release.countDown()
         }
     }
 
@@ -237,7 +255,7 @@ class McpServerTest {
             }
         }
         val out = Lines()
-        assertEquals(Ended.INPUT_FAILED, McpServer(failing, out, { OK }, INFO) {}.serve())
+        assertEquals(Ended.INPUT_FAILED, McpServer(failing, out, { OK }, INFO, WAIT_NANOS) {}.serve())
         // The line before the failure is answered.
         assertEquals(listOf("1"), out.messages().map { it["id"].toString() })
     }
@@ -356,23 +374,25 @@ class McpServerTest {
         val out = Lines()
         val log = mutableListOf<String>()
         val input = ByteArrayInputStream(lines(*lines).toByteArray())
-        val ended = McpServer(input, out, check, INFO, log::add).serve()
+        val ended = McpServer(input, out, check, INFO, WAIT_NANOS, log::add).serve()
         return Served(ended, out.messages(), log)
     }
 
-    private fun live(check: () -> Report = { OK }, output: OutputStream? = null): Live =
-        Live(check, output).also { it.start() }
+    private fun live(check: () -> Report = { OK }, output: OutputStream? = null, outputWaitNanos: Long = WAIT_NANOS) =
+        Live(check, output, outputWaitNanos).also { it.start() }
 
     private class Served(val ended: Ended, val messages: List<JsonObject>, val log: List<String>) {
         fun byId(id: String): JsonObject = messages.single { it["id"].toString() == id }
     }
 
     // A server on a thread of its own, fed a line at a time. Closing ends its input.
-    private class Live(check: () -> Report, output: OutputStream?) : AutoCloseable {
+    private class Live(check: () -> Report, output: OutputStream?, outputWaitNanos: Long) : AutoCloseable {
         val feed = Feed()
         val out = Lines()
         val log = ConcurrentLinkedQueue<String>()
-        private val task = FutureTask { McpServer(feed, output ?: out, check, INFO) { log += it }.serve() }
+        private val task = FutureTask {
+            McpServer(feed, output ?: out, check, INFO, outputWaitNanos) { log += it }.serve()
+        }
 
         fun start() = Thread(task, "test-serve").apply { isDaemon = true }.start()
 
@@ -412,6 +432,17 @@ class McpServerTest {
         }
     }
 
+    // An output that takes no byte until released.
+    private class Stalled : OutputStream() {
+        val release = CountDownLatch(1)
+
+        override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            check(release.await(WAIT_SECONDS, TimeUnit.SECONDS)) { "the output was not released" }
+        }
+    }
+
     private fun CountDownLatch.awaitOrFail(message: String) = assertTrue(await(WAIT_SECONDS, TimeUnit.SECONDS), message)
 
     private fun JsonObject.result(): JsonObject = this["result"]?.jsonObject ?: fail("no result: $this")
@@ -442,6 +473,7 @@ class McpServerTest {
 
     private companion object {
         val INFO = ServerInfo("ipcdoctor", "IPC Doctor", "0.1.0")
+        val WAIT_NANOS: Long = TimeUnit.SECONDS.toNanos(WAIT_SECONDS)
         val OK = Report(verdict = Verdict.OK, samples = 1, confirmAfter = 1)
         const val TEXT_OK = "OK: no deadlock in 1 sample\nBlocking waits: none"
         const val TEXT_OK_JSON = "OK: no deadlock in 1 sample\\nBlocking waits: none"

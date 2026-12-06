@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.FutureTask
@@ -26,8 +27,8 @@ import kotlin.test.assertTrue
 import kotlin.test.fail
 
 /**
- * The mcp command in a JVM of its own, on pipes: the end of the input, signals, cancellation and
- * a closed output, as a client sees them.
+ * The mcp command in a JVM of its own, on pipes: the end of the input, signals, cancellation, a
+ * closed output and an output not read, as a client sees them.
  */
 class McpProcessTest {
     @TempDir
@@ -138,6 +139,27 @@ class McpProcessTest {
             server.send(INIT)
             assertEquals(2, server.exit())
             assertEquals("ipcdoctor: cannot write to standard output\n", server.err())
+        }
+    }
+
+    @Test
+    fun outputNotRead() {
+        val started = fifo("started")
+        val args = listOf("--ssh-command", "${hold(started)}", "--samples", "1", "--timeout", "5")
+        Server(args, readOutput = false).use { server ->
+            server.send(INIT, CALL)
+            val child = pid(started)
+            // Pings until standard output is full, then until the server has gone.
+            thread(isDaemon = true, name = "test-pings") {
+                try {
+                    while (true) server.send(PING)
+                } catch (ignored: IOException) {
+                    // The input of the server is closed.
+                }
+            }
+            assertEquals(2, server.exit())
+            assertEquals("ipcdoctor: standard output blocked\n", server.err())
+            assertGone(child)
         }
     }
 

@@ -9,19 +9,27 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 /** Why [McpServer.serve] returned. */
-internal enum class Ended { INPUT_CLOSED, INPUT_FAILED, OUTPUT_FAILED }
+internal enum class Ended { INPUT_CLOSED, INPUT_FAILED, OUTPUT_FAILED, OUTPUT_BLOCKED }
 
 /**
  * A Model Context Protocol server with the single tool [CheckTool], a JSON-RPC message on each
  * line of [input] and [output]. Three threads share a short queue: a reader of [input], which
- * nobody waits for; the thread that calls [serve], the only one that writes to [output] and
- * keeps the state; and the thread of the check in progress, at most one. A call that arrives
- * during a check gets an error result. A cancelled check is interrupted and gets no answer.
+ * nobody waits for; the thread that calls [serve], which keeps the state; and the thread of the
+ * check in progress, at most one. A fourth thread writes each message to [output], and the thread
+ * that serves waits for it within [outputWaitNanos]. A call that arrives during a check gets an
+ * error result. A cancelled check is interrupted and gets no answer.
  *
  * @param output a write that fails throws an IOException.
  * @param check runs the check, and returns early if its thread is interrupted.
+ * @param outputWaitNanos the longest wait for a message to be written and flushed. Past it, the
+ *   server stops as on a failed write, and [serve] returns [Ended.OUTPUT_BLOCKED].
  * @param log takes a line for standard error. Called only by the thread that serves.
  */
 internal class McpServer(
@@ -29,10 +37,16 @@ internal class McpServer(
     private val output: OutputStream,
     private val check: () -> Report,
     info: ServerInfo,
+    private val outputWaitNanos: Long,
     private val log: (String) -> Unit,
 ) {
     private val protocol = Protocol(info)
     private val events = ArrayBlockingQueue<Event>(QUEUE)
+
+    // A write to the output cannot be stopped: the JVM does not wait for this thread.
+    private val writer = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "mcp-output").apply { isDaemon = true }
+    }
 
     // Set when serve returns: from then on the other threads put no event.
     @Volatile
@@ -44,7 +58,8 @@ internal class McpServer(
 
     /**
      * Serves until the input ends and the check in progress is answered, or until a read or a
-     * write fails: then the check in progress is interrupted. Called once.
+     * write fails, or a write does not end in time: then the check in progress is interrupted.
+     * Called once.
      */
     fun serve(): Ended {
         val reader = Thread(::read, "mcp-input")
@@ -69,6 +84,8 @@ internal class McpServer(
                     Event.InputClosed -> inputEnded = true
                     is Event.InputFailed -> return inputFailed(event.error)
                 }
+            } catch (ignored: Blocked) {
+                return Ended.OUTPUT_BLOCKED
             } catch (ignored: IOException) {
                 // Only a write to the output throws it on this thread.
                 return Ended.OUTPUT_FAILED
@@ -199,19 +216,34 @@ internal class McpServer(
     // An exception is a failed read. An Error, such as running out of memory, ends the server.
     private fun inputFailed(error: Throwable): Ended = if (error is Exception) Ended.INPUT_FAILED else throw error
 
-    // A thread blocked on a full queue gets room, and puts at most one more event.
+    // A thread blocked on a full queue gets room, and puts at most one more event. A write that
+    // does not end keeps its thread.
     private fun stop() {
         stopped = true
         running?.thread?.interrupt()
         events.clear()
+        writer.shutdown()
     }
 
     private fun result(id: JsonPrimitive, text: ToolText, era: Era): ByteArray =
         wire(JsonRpc.result(id, protocol.toolResult(text, era)))
 
+    // On the thread of the writes, waited for within outputWaitNanos: a client that stops reading
+    // cannot hold the thread that serves. Throws what the write threw, or Blocked once the wait
+    // runs out: the write goes on, and nothing else is written.
     private fun write(bytes: ByteArray) {
-        output.write(bytes)
-        output.flush()
+        val written = FutureTask {
+            output.write(bytes)
+            output.flush()
+        }
+        writer.execute(written)
+        try {
+            written.get(outputWaitNanos, TimeUnit.NANOSECONDS)
+        } catch (e: ExecutionException) {
+            throw e.cause ?: e
+        } catch (ignored: TimeoutException) {
+            throw Blocked()
+        }
     }
 
     private fun wire(message: JsonObject): ByteArray = JsonRpc.wire(message)
@@ -223,6 +255,9 @@ internal class McpServer(
         lateinit var thread: Thread
         var cancelled = false
     }
+
+    /** A write that did not end within outputWaitNanos. */
+    private class Blocked : IOException()
 
     private sealed interface Event {
         class Line(val bytes: ByteArray) : Event

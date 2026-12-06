@@ -31,6 +31,7 @@ import java.io.IOException
 import java.io.OutputStream
 import java.io.PrintStream
 import java.nio.file.Path
+import java.util.concurrent.TimeUnit
 
 /**
  * `ipcdoctor mcp`: serves the check to a Model Context Protocol client on standard input and
@@ -83,7 +84,9 @@ internal class McpCommand(private val out: PrintStream, private val host: Host) 
             live.close()
         }
         val info = ServerInfo(PROGRAM, TITLE, VERSION)
-        val server = McpServer(host.input, Checked(out, gate), { check(live) }, info) { line ->
+        // A message waits for standard output as long as a sample waits for the target.
+        val outputWait = TimeUnit.SECONDS.toNanos(transport.timeoutSeconds().toLong())
+        val server = McpServer(host.input, Checked(out, gate), { check(live) }, info, outputWait) { line ->
             echo("$PROGRAM: $line", err = true)
         }
         val status = when (server.serve()) {
@@ -94,6 +97,11 @@ internal class McpCommand(private val out: PrintStream, private val host: Host) 
             }
             // The line on standard error is that of run.
             Ended.OUTPUT_FAILED -> EXIT_ERROR
+            // The check in progress is interrupted, which stops its child.
+            Ended.OUTPUT_BLOCKED -> {
+                echo("$PROGRAM: standard output blocked", err = true)
+                throw OutputBlocked()
+            }
         }
         throw ProgramResult(status)
     }

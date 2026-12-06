@@ -56,6 +56,12 @@ internal class Host(
     val input: InputStream = System.`in`,
 )
 
+/**
+ * Thrown by a command whose standard output takes no more bytes, once it has said so on standard
+ * error: [run] then returns 2 at once. A flush of standard output would wait as well.
+ */
+internal class OutputBlocked : RuntimeException()
+
 /** Runs the command line [args] and returns the exit status. Writes only to [out] and [err]. */
 internal fun run(args: Array<String>, out: PrintStream, err: PrintStream, host: Host = Host()): Int {
     val command = IpcDoctor().subcommands(
@@ -77,6 +83,8 @@ internal fun run(args: Array<String>, out: PrintStream, err: PrintStream, host: 
     } catch (e: ProgramResult) {
         // Thrown only by the commands, with the status they mean.
         e.statusCode
+    } catch (ignored: OutputBlocked) {
+        return EXIT_ERROR
     } catch (e: CliktError) {
         // Clikt answers a missing command with the help and status 0: here it is a usage error.
         val usageError = e is PrintHelpMessage && e.error
