@@ -21,6 +21,7 @@ import java.net.http.HttpResponse
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermissions
+import java.time.Duration
 import java.util.concurrent.TimeUnit
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -276,18 +277,25 @@ class WatchCliTest {
 
     private fun url(): String = out.toString(Charsets.UTF_8).trim()
 
-    // The timeout of an HttpRequest ends with the headers: this limit holds for the body too.
-    private fun state(): ViewState = HttpClient.newHttpClient().use { client ->
-        val request = HttpRequest.newBuilder(URI(url() + "api/state")).build()
-        val answer = client.sendAsync(request, HttpResponse.BodyHandlers.ofString())
+    // The timeout of an HttpRequest ends with the headers, and close() of a client waits with no limit
+    // for the requests still going: here the answer and the end of the client have a limit.
+    private fun state(): ViewState {
+        val client = HttpClient.newHttpClient()
         val response = try {
-            answer.get(REQUEST_SECONDS, TimeUnit.SECONDS)
+            val request = HttpRequest.newBuilder(URI(url() + "api/state")).build()
+            val answer = client.sendAsync(request, HttpResponse.BodyHandlers.ofString())
+            try {
+                answer.get(REQUEST_SECONDS, TimeUnit.SECONDS)
+            } finally {
+                answer.cancel(true)
+            }
         } finally {
-            // A request still going ends here: close() would wait for it.
-            answer.cancel(true)
+            client.shutdownNow()
+            client.awaitTermination(Duration.ofSeconds(REQUEST_SECONDS))
         }
+        assertTrue(client.isTerminated, "the HTTP client did not end")
         assertEquals(200, response.statusCode())
-        viewJson.decodeFromString(ViewState.serializer(), response.body())
+        return viewJson.decodeFromString(ViewState.serializer(), response.body())
     }
 
     // The page is gone once the command returns.
