@@ -14,9 +14,9 @@
   const FIT_MAX_ZOOM = 1.25;
   // An automatic fit zooms out no further: with many nodes the labels would be too small to read.
   const FIT_MIN_ZOOM = 0.8;
-  // Where an automatic fit that leaves part of the graph out of view centres it, the first that
-  // the graph has: a confirmed cycle, another cycle, the threads behind a cycle.
-  const FOCUS = ['.deadlock', '.unconfirmed', '.victim'];
+  // What an automatic fit that leaves part of the graph out of view centres: the cycles and the
+  // threads behind them.
+  const FOCUS = '.deadlock, .unconfirmed, .victim';
   const TITLE = 'IPC Doctor';
   const NOTE_SEPARATOR = ' \u00b7 ';
 
@@ -271,26 +271,31 @@
   }
 
   // When the nodes drawn change, and at a resize after that: the whole graph, unless its labels
-  // would be too small to read. Then the view shows the first set of FOCUS, or else what is not
-  // idle, or else the whole graph.
+  // would be too small to read. Then the whole graph still, centred, if it fits in the view without
+  // the padding; else FOCUS, or else what is not idle, or else the whole graph.
   function autoFit() {
     refit = autoFit;
-    if (fitTo(cy.elements(), FIT_MIN_ZOOM)) {
-      showPart(FOCUS.map((selector) => cy.elements(selector))
-        .concat([cy.elements().not('.idle'), cy.elements()])
-        .find((elements) => elements.nonempty()));
+    const all = cy.elements();
+    if (fitTo(all, FIT_MIN_ZOOM) && !fits(all)) {
+      showPart([cy.elements(FOCUS), all.not('.idle'), all].find((elements) => elements.nonempty()));
     }
+  }
+
+  // Whether [elements] fit in the view at its zoom, without the padding.
+  function fits(elements) {
+    const box = elements.boundingBox();
+    const zoom = cy.zoom();
+    return box.w * zoom <= cy.width() && box.h * zoom <= cy.height();
   }
 
   // Centres [elements], or brings their top left corner to the margin if they do not fit in the
   // view.
   function showPart(elements) {
-    const box = elements.boundingBox();
-    const zoom = cy.zoom();
-    const room = 2 * FIT_PADDING;
-    if (box.w * zoom <= cy.width() - room && box.h * zoom <= cy.height() - room) {
+    if (fits(elements)) {
       cy.center(elements);
     } else {
+      const box = elements.boundingBox();
+      const zoom = cy.zoom();
       cy.pan({ x: FIT_PADDING - box.x1 * zoom, y: FIT_PADDING - box.y1 * zoom });
     }
   }
