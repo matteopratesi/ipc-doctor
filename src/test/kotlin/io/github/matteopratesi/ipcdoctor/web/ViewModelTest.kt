@@ -18,6 +18,10 @@ import io.github.matteopratesi.ipcdoctor.pidin.CaptureDir
 import io.github.matteopratesi.ipcdoctor.pidin.RawCapture
 import io.github.matteopratesi.ipcdoctor.pidin.RawSource
 import io.github.matteopratesi.ipcdoctor.pidin.SnapshotBuilder
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.nio.file.Path
 import kotlin.random.Random
 import kotlin.test.Test
@@ -340,7 +344,7 @@ class ViewModelTest {
 
     @Test
     fun textFromTheTarget() {
-        val names = listOf("\u001b[31mred\u0007", "cafÃ©", "<img src=x onerror=alert(1)>", "x".repeat(LONG_TEXT))
+        val names = listOf("\u001b[31mred\u0007\r\n\t", "cafÃ©", "<img src=x onerror=alert(1)>", "x".repeat(LONG_TEXT))
         // Two cycles of two processes, names everywhere.
         val processes = names.mapIndexed { i, name ->
             val pid = (i + 1) * PID_STEP
@@ -349,8 +353,14 @@ class ViewModelTest {
         }
         val sample = snapshot(*processes.toTypedArray()).copy(warnings = names)
         val state = Views(1).add(sample, notes = names)
-        val text = json(state)
-        assertTrue(text.all { it in ' '..'~' }, text.filterNot { it in ' '..'~' })
+        // Each string as the page gets it, decoded: the JSON escapes control characters.
+        val threadLabels = state.graph.nodes.filter { it.data.id.startsWith("t-") }.mapTo(HashSet()) { it.data.label }
+        for (string in strings(viewJson.parseToJsonElement(json(state)))) {
+            // The only newline: the one of a thread label, before the state.
+            val lines = string.split("\n")
+            assertEquals(if (string in threadLabels) 2 else 1, lines.size, string)
+            assertTrue(lines.all { line -> line.all { it in ' '..'~' } }, string)
+        }
         assertEquals(2, state.cycles.size)
         assertTrue(state.graph.nodes.all { node -> node.data.label.split("\n").all { it.length <= Text.MAX_LABEL } })
         assertTrue(state.graph.edges.all { it.data.label.length <= Text.MAX_LABEL })
@@ -538,6 +548,23 @@ class ViewModelTest {
     private fun classes(classes: String): List<String> = classes.split(" ")
 
     private fun json(state: ViewState): String = viewJson.encodeToString(ViewState.serializer(), state)
+
+    // The strings of [element], keys too, without recursion.
+    private fun strings(element: JsonElement): List<String> {
+        val strings = ArrayList<String>()
+        val pending = ArrayDeque(listOf(element))
+        while (pending.isNotEmpty()) {
+            when (val next = pending.removeLast()) {
+                is JsonObject -> {
+                    strings.addAll(next.keys)
+                    pending.addAll(next.values)
+                }
+                is JsonArray -> pending.addAll(next)
+                is JsonPrimitive -> if (next.isString) strings += next.content
+            }
+        }
+        return strings
+    }
 
     private fun capture(scenario: String): Snapshot =
         SnapshotBuilder.build(CaptureDir.read(Path.of(TESTDATA, scenario)))
