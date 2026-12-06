@@ -18,7 +18,9 @@ reviews:
       instructions: >-
         Tutorial. Every command block but the clone and the IPCD_SSH wrapper was
         run in one session with a QNX OS 8.0 QEMU target, and every output block
-        is pasted from that session: pids differ at each run. Report only
+        is pasted from that session: pids differ at each run. In pidin -v
+        output the ids in the Blocked column can end with the letter s, which
+        marks a side channel: it is not a unit of time. Report only
         factual errors: wrong commands, paths, options or links, an output that
         cannot follow from its command, false statements about QNX. Do not
         suggest wording, formatting, structure or more content.

@@ -343,7 +343,16 @@ Add `-v` to see more in Blocked. `-v` cuts the value to the column, so widen it 
 pidin -v -F "%a %b %N %h %J %60B" | grep -E "STATE|SEND|REPLY"
 ```
 
-Blocked now names the server, and after its pid gives the connection id of the client, the channel and the connection id on the server side.
+```text
+     pid tid name               thread name          STATE          Blocked
+   57351   1 ksh                1                    REPLY          devc-ser8250(49157) 0-1-3s
+ 2318358   1 audio-srv          rx-0                 REPLY          config-srv(2342935) 2s-1-1s
+ 2342935   1 config-srv         rx-0                 SEND           audio-srv(2318358) 1s-1-1s
+ 2367512   1 demo-client        main                 REPLY          audio-srv(2318358) 1s-1-2s
+...
+```
+
+Blocked now names the server, and after its pid gives the connection id of the client, the channel and the connection id on the server side. An `s` after an id marks a side-channel connection, the kind that `name_open()` makes. `ksh` waits on the serial driver through file descriptor 0, which is not one.
 
 The third check is a second look. Run the filter of step 6 again:
 
