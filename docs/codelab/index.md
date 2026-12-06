@@ -184,3 +184,125 @@ Then send a request:
 ```
 
 It prints `play ok:` and the rate. The request went to audio-srv, audio-srv asked config-srv, and both replied.
+
+## 5. A request that never returns
+
+Now start the case of this codelab. config-srv starts with `--mode buggy`: before it answers a hi-res request, it asks audio-srv for its capabilities. demo-client sends `play-hires`.
+
+```bash
+./scripts/scenario.sh msg-deadlock
+```
+
+```text
+     pid tid name               thread name          STATE          Blocked
+ 2318358   1 audio-srv          rx-0                 REPLY          2342935
+ 2342935   1 config-srv         rx-0                 SEND           2318358
+ 2367512   1 demo-client        main                 REPLY          2318358
+```
+
+Your pids will differ. The script printed the demo threads, and with them the answer: from step 6 on, look at the target as if nobody told you which processes are involved.
+
+From the outside nothing shows. No process exits, and the logs that the script keeps on the target only say that the servers started:
+
+```sh
+# on the target
+cat /tmp/ipcd/audio-srv.log /tmp/ipcd/config-srv.log /tmp/ipcd/demo-client.log
+```
+
+```text
+audio-srv: ready: pid 2318358, chid 1, threads 1
+config-srv: ready: pid 2342935, chid 1, mode buggy
+```
+
+`demo-client.log` is empty: demo-client is still in `MsgSend()`.
+
+## 6. Look at the threads with `pidin`
+
+Run [`pidin`](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/p/pidin.html) with no options on the target:
+
+```sh
+# on the target
+pidin
+```
+
+```text
+     pid tid name                         prio STATE          Blocked
+       1   1 /proc/boot/procnto-smp-instr   0f READY
+       1   2 /proc/boot/procnto-smp-instr   0f RUNNING
+...
+   49157   1 proc/boot/devc-ser8250        10r RECEIVE        1
+   49157   2 proc/boot/devc-ser8250       254i INTR
+   49157   3 proc/boot/devc-ser8250       254i INTR
+   57351   1 proc/boot/ksh                 10r REPLY          49157
+...
+ 2318358   1 tmp/ipcd/audio-srv            10r REPLY          2342935
+ 2342935   1 tmp/ipcd/config-srv           10r SEND           2318358
+ 2367512   1 tmp/ipcd/demo-client          10r REPLY          2318358
+...
+ 2547733   1 proc/boot/pidin               10r REPLY          1
+```
+
+There is one line for each thread, with the path of its program and its priority. Two columns matter here: STATE, the state of the thread, and Blocked, what it waits for. Blocked is the pid of the server for SEND and REPLY, the channel id for RECEIVE.
+
+The full list is long. Ask only for the columns you need with `-F`, and keep the header and the threads that wait for another process:
+
+```sh
+# on the target
+pidin -F "%a %b %N %h %J %B" | grep -E "STATE|SEND|REPLY"
+```
+
+```text
+     pid tid name               thread name          STATE          Blocked
+   57351   1 ksh                1                    REPLY          49157
+ 2318358   1 audio-srv          rx-0                 REPLY          2342935
+ 2342935   1 config-srv         rx-0                 SEND           2318358
+ 2367512   1 demo-client        main                 REPLY          2318358
+ 2584597   1 pidin              1                    REPLY          1
+...
+```
+
+`%a` is the pid, `%b` the tid, `%N` the process name without its path, `%h` the thread name, `%J` the state and `%B` the Blocked value; the page of `pidin` lists the others. The line left out is `grep` itself, in REPLY on the `pipe` server while it waits for its input.
+
+## 7. Follow the waits
+
+Start from the thread that does not return, and follow Blocked:
+
+1. demo-client, thread `main`, is in REPLY. Blocked is the pid of audio-srv. audio-srv received the request and has not replied.
+2. audio-srv, thread `rx-0`, is in REPLY. Blocked is the pid of config-srv. audio-srv cannot reply to demo-client before config-srv replies to it.
+3. config-srv, thread `rx-0`, is in SEND. Blocked is the pid of audio-srv. config-srv sent a message that audio-srv has not received.
+4. audio-srv is the process of point 2: the cycle is closed.
+
+```text
+demo-client --REPLY--> audio-srv --REPLY--> config-srv
+                           ^                    |
+                           +--------SEND--------+
+```
+
+Only a thread of audio-srv in RECEIVE could take the message of config-srv. List all the threads of the two servers:
+
+```sh
+# on the target
+pidin -F "%a %b %N %h %J %B" | grep -E "STATE|audio-srv|config-srv"
+```
+
+```text
+     pid tid name               thread name          STATE          Blocked
+ 2318358   1 audio-srv          rx-0                 REPLY          2342935
+ 2342935   1 config-srv         rx-0                 SEND           2318358
+```
+
+Each server has a single thread, and it waits for the other server: neither can take the step that frees the other. To look at one process, give its name or pid to `-p`:
+
+```sh
+# on the target
+pidin -p config-srv -F "%a %b %N %h %J %B"
+```
+
+```text
+     pid tid name               thread name          STATE          Blocked
+ 2342935   1 config-srv         rx-0                 SEND           2318358
+```
+
+demo-client is not in the cycle: it waits behind it. Stopping it frees nothing.
+
+The other REPLY rows of step 6 are normal waits. `ksh`, the shell on the serial console, waits for `devc-ser8250`, the serial driver, until there is input. `pidin` waits for pid 1, the process manager. Neither server has a row in that list: none of their threads waits for another process, so they can reply. REPLY alone is not a fault, and neither is SEND, a normal step on a busy server. The fault is a wait that no thread can end.
