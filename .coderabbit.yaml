@@ -63,9 +63,9 @@ reviews:
         written. A link that appears at the path during the write is
         replaced by the rename: that race is accepted. Review error
         handling and exit status: 0 no deadlock, 1 deadlock found by the
-        check command, 2 any error, usage errors included; the watch command
-        never exits with 1. Flag any output of durations, timestamps or
-        performance figures of the target.
+        check command, 2 any error, usage errors included; the watch and mcp
+        commands never exit with 1. Flag any output of durations, timestamps
+        or performance figures of the target.
         The web package serves the page of the watch command with the HTTP
         server of the JDK, bound to the loopback address only. Review
         strictly that a request is answered only if its Host header is
@@ -88,6 +88,31 @@ reviews:
         snapshot passes through PidinText.printable and a length limit,
         that the numbers of nodes and rows are capped, and that the view
         state holds no instant and no duration.
+        The mcp package serves the check to a Model Context Protocol
+        client on standard input and output: JSON-RPC 2.0, one message a
+        line, written on kotlinx-serialization without an SDK, by choice.
+        Review strictly that no input line can make the server throw,
+        exit, read without bounds, or write to standard output anything
+        but one valid JSON-RPC message a line in ASCII; that a request id
+        is echoed only if it is a string or an integer; that the tool
+        takes no arguments, and that nothing from a request reaches a
+        file path, the arguments of the child process or the command for
+        the target: the source and the transport options come only from
+        the command line. Review that at most one check runs at a time,
+        that a cancelled check and a server that stops both stop the
+        child process, and that the only wait without a bound is the one
+        for the next input line. The text of a tool result is built from
+        pidin text: review that every line passes through
+        PidinText.printable and that the text has a length limit. The
+        package does not print, does not call exitProcess, opens no file
+        and starts no process: the cli package gives it the streams and
+        the check. ttlMs is a cache field that the protocol requires and
+        is always 0: it is not a duration measured by the tool. By
+        choice, not findings: only revisions 2026-07-28, 2025-11-25 and
+        2025-06-18; no batches, resources, prompts, logging or progress;
+        a second call during a check gets an error result; when standard
+        input ends, a check in progress ends first; on a signal, no new
+        message begins.
         Do not ask for KDoc on declarations whose name says what they do.
     - path: "src/test/**/*.kt"
       instructions: >-
@@ -99,7 +124,11 @@ reviews:
         shell scripts that the test writes in the build directory: they
         never run the real ssh. Tests of the web package start the
         HTTP server on the loopback address, on a port chosen by the system,
-        and connect only to it. No test connects to another host and no
+        and connect only to it.
+        Tests of the mcp package talk to the server over in-memory
+        streams, and tests of the mcp command also over the pipes of a
+        child JVM; none runs a client from outside the repository.
+        No test connects to another host and no
         test runs a browser. Two
         tests assert results that docs/MODEL.md lists as limits of the
         model. Flag tests that cannot fail, tests that depend on the machine

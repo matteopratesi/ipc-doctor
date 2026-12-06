@@ -57,6 +57,7 @@ tasks.test {
     }
     systemProperty("ipcd.testdata", testdata.asFile.path)
     systemProperty("ipcd.captureScript", captureScript.asFile.path)
+    systemProperty("ipcd.version", version.toString())
     systemProperty("java.io.tmpdir", scratch.get().asFile.path)
     doFirst { scratch.get().asFile.mkdirs() }
     testLogging { events("failed", "skipped") }

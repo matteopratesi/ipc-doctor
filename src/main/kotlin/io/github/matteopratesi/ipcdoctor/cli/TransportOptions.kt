@@ -67,7 +67,10 @@ internal class TransportOptions : OptionGroup() {
         return ProcessTransport(argv)
     }
 
-    fun collector(transport: Transport): Collector = Collector(transport, timeout ?: DEFAULT_TIMEOUT, fds = !noFds)
+    /** The value of --timeout, or its default. */
+    fun timeoutSeconds(): Int = timeout ?: DEFAULT_TIMEOUT
+
+    fun collector(transport: Transport): Collector = Collector(transport, timeoutSeconds(), fds = !noFds)
 
     private companion object {
         const val DEFAULT_TIMEOUT = 30

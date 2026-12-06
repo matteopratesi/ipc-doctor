@@ -11,10 +11,15 @@ import com.github.ajalt.clikt.core.parse
 import com.github.ajalt.clikt.core.subcommands
 import java.io.FileDescriptor
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.io.PrintStream
 import kotlin.system.exitProcess
 
 internal const val PROGRAM = "ipcdoctor"
+
+// The version in build.gradle.kts: a test checks that the two are the same.
+internal const val VERSION = "0.1.0"
+
 internal const val EXIT_OK = 0
 
 // The check command found a deadlock, and nothing failed.
@@ -43,16 +48,29 @@ fun main(args: Array<String>) {
     exitProcess(run(args, out, System.err))
 }
 
-/** What the check and watch commands take from the machine. Tests replace it. */
+/** What the check, watch and mcp commands take from the machine. Tests replace it. */
 internal class Host(
     val sshProgram: String = "ssh",
     val pause: (Long) -> Unit = Thread::sleep,
     val onShutdown: (() -> Unit) -> Unit = { Runtime.getRuntime().addShutdownHook(Thread(it)) },
+    val input: InputStream = System.`in`,
 )
+
+/**
+ * Thrown by a command whose standard output failed or takes no more bytes, once it has said so on
+ * standard error: [run] then returns 2 at once, with no line of its own. A flush of standard output
+ * could wait as well.
+ */
+internal class OutputLost : RuntimeException()
 
 /** Runs the command line [args] and returns the exit status. Writes only to [out] and [err]. */
 internal fun run(args: Array<String>, out: PrintStream, err: PrintStream, host: Host = Host()): Int {
-    val command = IpcDoctor().subcommands(SnapshotCommand(out), CheckCommand(out, host), WatchCommand(out, host))
+    val command = IpcDoctor().subcommands(
+        SnapshotCommand(out),
+        CheckCommand(out, host),
+        WatchCommand(out, host),
+        McpCommand(out, host),
+    )
     command.context {
         echoMessage = { _, message, newline, toErr ->
             val stream = if (toErr) err else out
@@ -66,6 +84,8 @@ internal fun run(args: Array<String>, out: PrintStream, err: PrintStream, host: 
     } catch (e: ProgramResult) {
         // Thrown only by the commands, with the status they mean.
         e.statusCode
+    } catch (ignored: OutputLost) {
+        return EXIT_ERROR
     } catch (e: CliktError) {
         // Clikt answers a missing command with the help and status 0: here it is a usage error.
         val usageError = e is PrintHelpMessage && e.error

@@ -182,6 +182,7 @@ Why:
 - `pidin -v` cuts SEND and REPLY values to the Blocked column. A value that fills the column may be cut, and its wait stays open with a warning. With the width of section 8 this takes a process name of 42 characters or more next to an 8-digit pid, with the connections of the demos. In a capture saved with the default width, a REPLY on `config-srv` with an 8-digit pid already fills it.
 - If `pidin` stays blocked on a server in a deadlock, `timeout` on the target may not stop it: the process stays until the server exits. `pidin` did not block in the captures of the demos.
 - A process that reads the command line of the remote shell can forge the marker lines. It can also forge its own state: the tool diagnoses the target, it does not defend against it.
+- Started with standard input closed, as with `<&-`, `ipcdoctor mcp` reads a file of the JVM, which the JVM opened on descriptor 0: standard output gets one JSON-RPC error after another until the end of that file, then the server exits with 0. A client starts the server on a pipe.
 
 ## 8. Collection
 
