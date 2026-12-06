@@ -305,7 +305,7 @@ pidin -p config-srv -F "%a %b %N %h %J %B"
 
 demo-client is not in the cycle: it waits behind it. Stopping it frees nothing.
 
-The other REPLY rows of step 6 are normal waits. `ksh`, the shell on the serial console, waits for `devc-ser8250`, the serial driver, until there is input. `pidin` waits for pid 1, the process manager. Neither server has a row in that list: none of their threads waits for another process, so they can reply. REPLY alone is not a fault, and neither is SEND, a normal step on a busy server. The fault is a wait that no thread can end.
+The other REPLY rows of step 6 are normal waits. `ksh`, the shell on the serial console, waits for `devc-ser8250`, the serial driver, until there is input. `pidin` waits for pid 1, the process manager. Neither `devc-ser8250` nor the process manager has a row in the filtered list: none of their threads waits for another process, so they can reply. REPLY alone is not a fault, and neither is SEND, a normal step on a busy server. The fault is a wait that no thread can end.
 
 ## 8. Deadlock or slow server?
 
