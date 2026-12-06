@@ -228,6 +228,15 @@ main {
   cursor: pointer;
 }
 
+/* The cycles of a sample older than the strip: faded, but readable. */
+.cycles.dim {
+  opacity: 0.6;
+}
+
+.cycles .hint {
+  margin-bottom: 6px;
+}
+
 .cycle {
   margin: 0 0 12px;
   padding-left: 8px;

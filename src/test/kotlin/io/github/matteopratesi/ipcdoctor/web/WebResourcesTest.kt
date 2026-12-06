@@ -64,6 +64,15 @@ class WebResourcesTest {
     }
 
     @Test
+    fun everyIdOfTheScriptIsInThePage() {
+        val ids = Regex("""getElementById\('([^']+)'\)""").findAll(text("web/app.js"))
+            .map { it.groupValues[1] }.toList()
+        assertTrue(ids.isNotEmpty())
+        val html = text("web/index.html")
+        assertEquals(emptyList(), ids.filter { "id=\"$it\"" !in html })
+    }
+
+    @Test
     fun theLegend() {
         val legend = Regex("<ul class=\"legend\"[^>]*>(.*?)</ul>", RegexOption.DOT_MATCHES_ALL)
             .find(text("web/index.html"))?.groupValues?.get(1)

@@ -26,6 +26,7 @@
     all: document.getElementById('all'),
     fit: document.getElementById('fit'),
     cycles: document.getElementById('cycles'),
+    cyclesStale: document.getElementById('cycles-stale'),
     cycleList: document.getElementById('cycle-list'),
     selection: document.getElementById('selection'),
     selectionHint: document.getElementById('selection-hint'),
@@ -203,12 +204,19 @@
     return Object.assign({}, node, { classes: classes });
   }
 
+  // The graph and the cycles of a sample older than the strip: faded, and the cycles say so.
+  function fade(stale) {
+    page.graph.classList.toggle('dim', stale);
+    page.cycles.classList.toggle('dim', stale);
+    page.cyclesStale.hidden = !stale;
+  }
+
   function showStrip(state) {
     page.strip.className = 'strip ' + state.status.toLowerCase();
     page.headline.textContent = state.headline;
     page.notes.textContent = state.notes.join(NOTE_SEPARATOR);
     document.title = state.status + ' - ' + TITLE;
-    page.graph.classList.toggle('dim', state.stale);
+    fade(state.stale);
   }
 
   function showDisconnected() {
@@ -216,7 +224,7 @@
     page.strip.className = 'strip disconnected';
     page.headline.textContent = 'Disconnected';
     document.title = 'Disconnected - ' + TITLE;
-    page.graph.classList.add('dim');
+    fade(true);
   }
 
   // Adds an element, or updates the label, the detail and the classes of the one with its id.
