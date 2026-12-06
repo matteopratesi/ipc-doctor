@@ -539,29 +539,32 @@ class ThreadsParserTest {
     }
 
     @Test
-    fun sendOrReplyLineLongerThanTheHeaderMayBeCut() {
-        // With %100B the header stops at 155 characters, and the lines with a value go on past it:
-        // nothing shows where pidin cut a value.
+    fun sendOrReplyLinesLongerThanTheHeader() {
+        // With %100B the header stops at 155 characters, and the lines with a value go on past it. A space
+        // after a value shows that pidin did not cut it; a value that fills the column may be cut.
         fun row(vararg fields: Any) = columns(WIDTHS.dropLast(1) + 100, fields)
+        // 102 characters, of which pidin keeps 100.
+        val cut = ("config-server-" + "0123456789".repeat(7) + "(20893719) 2s-1-1s").take(100)
         val lines = listOf(
             row("pid", "tid", "name", "thread name", "STATE", "Blocked").take(155),
             row(1, 1, "procnto-smp-instr", "1", "RECEIVE", "1").take(149),
             row(20869142, 1, "audio-srv", "rx-0", "REPLY", "config-srv(20893719) 2s-1-1s"),
             row(20893719, 1, "config-srv", "rx-0", "SEND", "audio-srv(20869142) 1s-1-1s"),
+            row(20918296, 1, "demo-client", "main", "REPLY", cut),
         )
-        assertEquals(listOf(155, 149, 168, 168), lines.map { it.length })
+        assertEquals(listOf(155, 149, 168, 168, 168), lines.map { it.length })
+        assertEquals(listOf(true, true, false), lines.drop(2).map { it.endsWith(' ') })
         val parsed = parse(text(lines), verbose = true)
         assertEquals(SourceStatus.OK, parsed.status)
         assertEquals(Wait.OnChannel(1), parsed.thread(1, 1).wait)
-        assertEquals(null, parsed.thread(20869142, 1).wait)
-        assertEquals(null, parsed.thread(20893719, 1).wait)
+        assertEquals(replyToConfig(20893719), parsed.thread(20869142, 1).wait)
         assertEquals(
-            listOf(
-                "threads-v.txt:3: REPLY value may be cut: 'config-srv(20893719) 2s-1-1s'",
-                "threads-v.txt:4: SEND value may be cut: 'audio-srv(20869142) 1s-1-1s'",
-            ),
-            parsed.warnings,
+            Wait.OnProcess(SEND, 20869142, "audio-srv", ConnId(1, true), 1, ConnId(1, true)),
+            parsed.thread(20893719, 1).wait,
         )
+        assertEquals(null, parsed.thread(20918296, 1).wait)
+        val excerpt = cut.take(PidinText.MAX_EXCERPT)
+        assertEquals(listOf("threads-v.txt:5: REPLY value may be cut: '$excerpt'"), parsed.warnings)
         // A 9-digit pid makes the line one character longer than the header: it is not past it.
         val nine = wide(103260182, 1, "audio-srv", "rx-0", "REPLY", "config-srv(103284759) 2s-1-1s")
         assertEquals(WIDE_HEADER.length + 1, nine.length)
