@@ -42,6 +42,9 @@
   };
 
   let cy = null;
+  // Whether the view is as the last fit left it, automatic, by the Fit button or on a cycle: a
+  // zoom or a pan by the user ends it, and only while it lasts does a resize fit the view again.
+  let fitted = true;
 
   function colour(name) {
     return getComputedStyle(document.documentElement).getPropertyValue('--' + name).trim();
@@ -212,6 +215,7 @@
 
   function fit() {
     cy.fit(undefined, FIT_PADDING);
+    fitted = true;
   }
 
   // The nodes move, and the view fits them, only when the view or its layout key changes.
@@ -261,6 +265,7 @@
     showSelection(null);
     if (threads.nonempty()) {
       cy.fit(threads, FIT_PADDING);
+      fitted = true;
     }
   }
 
@@ -416,6 +421,10 @@
         showSelection(null);
       }
     });
+    // Zoom and pan by the user, with the wheel, a pinch or a drag; the fits of the page emit none.
+    cy.on('scrollzoom pinchzoom dragpan', () => {
+      fitted = false;
+    });
     page.fit.addEventListener('click', fit);
     page.all.addEventListener('change', () => {
       if (shown.state !== null) {
@@ -423,8 +432,12 @@
         showSelection(shown.selected);
       }
     });
+    // After a fit on a cycle too, the whole graph: what the resize leaves out of view comes back.
     window.addEventListener('resize', () => {
       cy.resize();
+      if (fitted) {
+        fit();
+      }
     });
     listen();
   }
