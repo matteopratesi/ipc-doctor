@@ -213,7 +213,8 @@ class McpServerTest {
         }
         val log = mutableListOf<String>()
         val input = ByteArrayInputStream(lines(INIT, legacy(2, "ping")).toByteArray())
-        assertEquals(Ended.OUTPUT_FAILED, McpServer(input, failing, { OK }, INFO, WAIT_NANOS, log::add).serve())
+        val ended = bounded { McpServer(input, failing, { OK }, INFO, WAIT_NANOS, log::add).serve() }
+        assertEquals(Ended.OUTPUT_FAILED, ended)
         assertEquals(emptyList(), log)
         // The check in progress is interrupted.
         val check = Held()
@@ -260,7 +261,7 @@ class McpServerTest {
             }
         }
         val out = Lines()
-        assertEquals(Ended.INPUT_FAILED, McpServer(failing, out, { OK }, INFO, WAIT_NANOS) {}.serve())
+        assertEquals(Ended.INPUT_FAILED, bounded { McpServer(failing, out, { OK }, INFO, WAIT_NANOS) {}.serve() })
         // The line before the failure is answered.
         assertEquals(listOf("1"), out.messages().map { it["id"].toString() })
     }
@@ -396,12 +397,12 @@ class McpServerTest {
         return fail("no version agreed")
     }
 
-    // Lines served on this thread, up to the end of the input.
+    // Lines served up to the end of the input, on a thread of its own: the wait for it has a bound.
     private fun served(vararg lines: String, check: () -> Report = { OK }): Served {
         val out = Lines()
         val log = mutableListOf<String>()
         val input = ByteArrayInputStream(lines(*lines).toByteArray())
-        val ended = McpServer(input, out, check, INFO, WAIT_NANOS, log::add).serve()
+        val ended = bounded { McpServer(input, out, check, INFO, WAIT_NANOS, log::add).serve() }
         return Served(ended, out.messages(), log)
     }
 
