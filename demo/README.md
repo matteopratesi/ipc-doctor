@@ -38,7 +38,7 @@ Each program logs to stderr. `scripts/scenario.sh` writes the logs to `<program>
 How the deadlocks form:
 
 - `msg-deadlock`: the client sends `play-hires` to audio-srv. audio-srv asks config-srv for the hi-res rate and waits for the reply. config-srv sends a capabilities query back to audio-srv, whose only thread is the one waiting for config-srv.
-- `mixed-deadlock`: one audio-srv thread holds the device mutex while it waits for config-srv. The capabilities query reaches another thread, which waits for the mutex. The third thread stays in RECEIVE, so audio-srv looks able to receive. Which thread gets which role varies between runs.
+- `mixed-deadlock`: one audio-srv thread holds the device mutex while it waits for config-srv. The capabilities query reaches another thread, which waits for the mutex. The third thread stays in RECEIVE, so audio-srv looks able to receive. Which thread gets which role depends on which one receives each message.
 - `mutex-deadlock`: each thread holds one mutex and waits for the other.
 
 ## Commands
