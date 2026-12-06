@@ -9,6 +9,11 @@
   const FIT_PADDING = 32;
   // A fit zooms in no further: with a few nodes the titles would be too large.
   const FIT_MAX_ZOOM = 1.25;
+  // An automatic fit zooms out no further: with many nodes the labels would be too small to read.
+  const FIT_MIN_ZOOM = 0.8;
+  // Where an automatic fit that leaves part of the graph out of view centres it, the first that
+  // the graph has: a confirmed cycle, another cycle, the threads behind a cycle.
+  const FOCUS = ['.deadlock', '.unconfirmed', '.victim'];
   const TITLE = 'IPC Doctor';
   const NOTE_SEPARATOR = ' \u00b7 ';
 
@@ -47,6 +52,8 @@
   // Whether the view is as the last fit left it, automatic, by the Fit button or on a cycle: a
   // zoom or a pan by the user ends it, and only while it lasts does a resize fit the view again.
   let fitted = true;
+  // The fit that a resize repeats: the automatic one, or that of the Fit button.
+  let refit = autoFit;
 
   function colour(name) {
     return getComputedStyle(document.documentElement).getPropertyValue('--' + name).trim();
@@ -241,8 +248,13 @@
     });
   }
 
-  // Fits [elements] with the padding, then keeps the zoom between [floor] and FIT_MAX_ZOOM.
+  // Fits [elements] with the padding, then keeps the zoom between [floor] and FIT_MAX_ZOOM. True
+  // when the floor holds: then part of the elements is out of view.
   function fitTo(elements, floor) {
+    fitted = true;
+    if (elements.empty()) {
+      return false;
+    }
     cy.fit(elements, FIT_PADDING);
     const zoom = cy.zoom();
     const limit = Math.min(Math.max(zoom, floor), FIT_MAX_ZOOM);
@@ -250,10 +262,37 @@
       cy.zoom(limit);
       cy.center(elements);
     }
-    fitted = true;
+    return limit > zoom;
   }
 
-  function fit() {
+  // When the nodes drawn change, and at a resize after that: the whole graph, unless its labels
+  // would be too small to read. Then the view shows the first set of FOCUS, or else what is not
+  // idle, or else the whole graph.
+  function autoFit() {
+    refit = autoFit;
+    if (fitTo(cy.elements(), FIT_MIN_ZOOM)) {
+      showPart(FOCUS.map((selector) => cy.elements(selector))
+        .concat([cy.elements().not('.idle'), cy.elements()])
+        .find((elements) => elements.nonempty()));
+    }
+  }
+
+  // Centres [elements], or brings their top left corner to the margin if they do not fit in the
+  // view.
+  function showPart(elements) {
+    const box = elements.boundingBox();
+    const zoom = cy.zoom();
+    const room = 2 * FIT_PADDING;
+    if (box.w * zoom <= cy.width() - room && box.h * zoom <= cy.height() - room) {
+      cy.center(elements);
+    } else {
+      cy.pan({ x: FIT_PADDING - box.x1 * zoom, y: FIT_PADDING - box.y1 * zoom });
+    }
+  }
+
+  // The Fit button: the whole graph, however small.
+  function fitAll() {
+    refit = fitAll;
     fitTo(cy.elements(), 0);
   }
 
@@ -272,7 +311,7 @@
     });
     shown.key = key;
     if (moved) {
-      fit();
+      autoFit();
     }
     // Before the first sample there is no graph at all.
     page.empty.hidden = all || nodes.length > 0 || graph.nodes.length === 0;
@@ -305,6 +344,7 @@
     showSelection(null);
     if (threads.nonempty()) {
       fitTo(threads.union(threads.parent()).union(threads.outgoers('edge')), 0);
+      refit = autoFit;
     }
   }
 
@@ -464,18 +504,18 @@
     cy.on('scrollzoom pinchzoom dragpan', () => {
       fitted = false;
     });
-    page.fit.addEventListener('click', fit);
+    page.fit.addEventListener('click', fitAll);
     page.all.addEventListener('change', () => {
       if (shown.state !== null) {
         drawGraph(shown.state.graph);
         showSelection(shown.selected);
       }
     });
-    // After a fit on a cycle too, the whole graph: what the resize leaves out of view comes back.
+    // After a fit on a cycle, the automatic fit: what the resize leaves out of view comes back.
     window.addEventListener('resize', () => {
       cy.resize();
       if (fitted) {
-        fit();
+        refit();
       }
     });
     listen();
