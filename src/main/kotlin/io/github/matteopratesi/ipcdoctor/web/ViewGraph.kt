@@ -75,9 +75,16 @@ internal class Roles(report: Report) {
 /**
  * The processes that were active and the threads that were involved in earlier samples and are
  * still in the thread list, with the same pid and tid. They stay in the default view when their
- * wait ends, so that the graph does not jump. Immutable.
+ * wait ends, so that the graph does not jump. A process with no thread drawn and no wait pointing
+ * to it leaves after [KEEP_EMPTY] such samples in a row. Immutable.
+ *
+ * @property empty for each of those processes, the samples in a row so far.
  */
-internal class Drawn private constructor(private val processes: Set<Int>, private val threads: Set<Long>) {
+internal class Drawn private constructor(
+    private val processes: Set<Int>,
+    private val threads: Set<Long>,
+    private val empty: Map<Int, Int>,
+) {
     fun process(pid: Int): Boolean = pid in processes
 
     fun thread(pid: Int, tid: Int): Boolean = ThreadIndex.key(pid, tid) in threads
@@ -85,22 +92,40 @@ internal class Drawn private constructor(private val processes: Set<Int>, privat
     /** Adds what [analysis] involves, and leaves out what its thread list no longer has. */
     fun next(analysis: Analysis): Drawn {
         val involved = Involved(analysis)
-        val pids = HashSet<Int>()
-        val keys = HashSet<Long>()
+        val listed = HashSet<Int>()
+        val threads = HashSet<Long>()
+        // The processes with a thread drawn.
+        val full = HashSet<Int>()
         for (process in analysis.snapshot.processes) {
-            if (THREADS in process.seenIn) {
-                pids += process.pid
-                for (thread in process.threads) keys += ThreadIndex.key(process.pid, thread.tid)
+            if (THREADS !in process.seenIn) continue
+            listed += process.pid
+            for (thread in process.threads) {
+                val key = ThreadIndex.key(process.pid, thread.tid)
+                if (key in this.threads || key in involved.threads) {
+                    threads += key
+                    full += process.pid
+                }
             }
         }
-        val processes = (processes.asSequence() + involved.processes).filterTo(HashSet()) { it in pids }
-        val threads = (threads.asSequence() + involved.threads).filterTo(HashSet()) { it in keys }
-        return Drawn(processes, threads)
+        val processes = involved.processes.filterTo(HashSet()) { it in listed }
+        val empty = HashMap<Int, Int>()
+        for (pid in this.processes) {
+            if (pid !in listed || pid in processes) continue
+            val count = if (pid in full) 0 else this.empty.getOrDefault(pid, 0) + 1
+            if (count < KEEP_EMPTY) {
+                processes += pid
+                if (count > 0) empty[pid] = count
+            }
+        }
+        return Drawn(processes, threads, empty)
     }
 
     companion object {
         const val THREADS = "threads"
-        val NONE = Drawn(emptySet(), emptySet())
+
+        // Fewer samples would make the graph jump at each request to a slow server.
+        const val KEEP_EMPTY = 10
+        val NONE = Drawn(emptySet(), emptySet(), emptyMap())
     }
 }
 

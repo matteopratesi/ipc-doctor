@@ -3,6 +3,11 @@ package io.github.matteopratesi.ipcdoctor.web
 
 import io.github.matteopratesi.ipcdoctor.collect.Sample
 import io.github.matteopratesi.ipcdoctor.collect.SampleSource
+import io.github.matteopratesi.ipcdoctor.graph.Synthetic.other
+import io.github.matteopratesi.ipcdoctor.graph.Synthetic.process
+import io.github.matteopratesi.ipcdoctor.graph.Synthetic.receive
+import io.github.matteopratesi.ipcdoctor.graph.Synthetic.reply
+import io.github.matteopratesi.ipcdoctor.graph.Synthetic.snapshot
 import io.github.matteopratesi.ipcdoctor.model.Snapshot
 import io.github.matteopratesi.ipcdoctor.pidin.CaptureDir
 import io.github.matteopratesi.ipcdoctor.pidin.SnapshotBuilder
@@ -80,6 +85,27 @@ class WatchLoopTest {
         assertEquals(warnings, run.states.map { it.warnings })
     }
 
+    @Test
+    fun emptyBoxLeaves() {
+        // p-20 serves a request of t-10-1, then has no thread drawn and no wait pointing to it.
+        val request = taken(snapshot(process(10, "a", reply(1, 20)), process(20, "b", receive(1, 1))))
+        val quiet = taken(snapshot(process(10, "a", other(1, "RUNNING")), process(20, "b", receive(1, 1))))
+        val box = listOf("p-10", "t-10-1", "p-20")
+        val left = listOf("p-10", "t-10-1")
+        val keep = Drawn.KEEP_EMPTY
+        val run = Run(listOf(request) + List(keep) { quiet }).go()
+        assertEquals(List(keep) { box } + listOf(left), run.states.map(::active))
+        // A wait that points to it again starts the count again.
+        val again = Run(listOf(request) + List(AGAIN) { quiet } + request + List(keep) { quiet }).go()
+        assertEquals(List(AGAIN + 1 + keep) { box } + listOf(left), again.states.map(::active))
+        // A failed sample does not count.
+        val gap = Run(listOf(request) + List(AGAIN) { quiet } + failed("a") + List(keep - AGAIN) { quiet }).go()
+        assertEquals(List(keep + 1) { box } + listOf(left), gap.states.map(::active))
+    }
+
+    private fun active(state: ViewState): List<String> =
+        state.graph.nodes.filter { "idle" !in it.classes.split(" ") }.map { it.data.id }
+
     private fun taken(snapshot: Snapshot, vararg notes: String): Sample = Sample.Taken(snapshot, notes.toList())
 
     private fun failed(reason: String): Sample = Sample.Failed(reason, emptyList())
@@ -123,6 +149,9 @@ class WatchLoopTest {
     private companion object {
         const val INTERVAL = 250L
         const val CONFIRM_AFTER = 2
+
+        // Samples in a row with p-20 empty, before a wait points to it again.
+        const val AGAIN = 4
         val TESTDATA: String = System.getProperty("ipcd.testdata", "testdata/pidin")
         val DEADLOCK = capture("msg-deadlock")
         val IDLE = capture("ok-idle")
