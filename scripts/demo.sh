@@ -10,11 +10,13 @@ set -euo pipefail
 
 TOOL=build/install/ipcdoctor/bin/ipcdoctor
 # Tries, and the pause between two of them in seconds, of the waits for the
-# target and for the page of watch.
+# target, for the page of watch and for the end of watch after SIGTERM.
 TARGET_TRIES=30
 TARGET_PAUSE=2
 PAGE_TRIES=100
 PAGE_PAUSE=0.2
+STOP_TRIES=100
+STOP_PAUSE=0.2
 
 usage() {
   echo "usage: ${0##*/} [--dry-run] [--short] [--http-port <n>]"
@@ -63,10 +65,19 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-# On SIGTERM watch stops its child and closes its page.
+# On SIGTERM watch stops its child and closes its page, within bounds of its
+# own. A watch still running after the tries gets SIGKILL.
 stop_watch() {
+  local i
   if [[ -n $watch_pid ]]; then
     kill -TERM "$watch_pid" 2>/dev/null || :
+    for ((i = 0; i < STOP_TRIES; i++)); do
+      kill -0 "$watch_pid" 2>/dev/null || break
+      sleep "$STOP_PAUSE"
+    done
+    if ((i == STOP_TRIES)); then
+      kill -KILL "$watch_pid" 2>/dev/null || :
+    fi
     wait "$watch_pid" 2>/dev/null || :
     watch_pid=
   fi
