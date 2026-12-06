@@ -34,6 +34,8 @@
     warningList: document.getElementById('warning-list'),
     sendHierarchy: document.getElementById('send-hierarchy')
   };
+  // The hint of index.html, for no element selected or one.
+  const SELECTION_HINT = page.selectionHint.textContent;
 
   // The last state and its text, the view and layout key of the positions drawn, the element
   // whose rows the panel shows, and the text of the rows, cycles and warnings shown.
@@ -422,6 +424,18 @@
       });
       page.selectionHint.hidden = rows.length > 0;
     }
+    showHint();
+  }
+
+  // While no rows are shown, the hint says how many threads are selected, if more than one: a
+  // click on the title of a cycle selects its threads.
+  function showHint() {
+    const count = cy.nodes('.thread:selected').length;
+    const many = count + ' threads selected. Click one for its details.';
+    const text = count > 1 ? many : SELECTION_HINT;
+    if (page.selectionHint.textContent !== text) {
+      page.selectionHint.textContent = text;
+    }
   }
 
   function showWarnings(warnings) {
@@ -508,6 +522,8 @@
         showSelection(null);
       }
     });
+    // A tap on the background unselects after the tap event: the count follows the selection.
+    cy.on('select unselect', 'node', showHint);
     // Zoom and pan by the user, with the wheel, a pinch or a drag; the fits of the page emit none.
     cy.on('scrollzoom pinchzoom dragpan', () => {
       fitted = false;
