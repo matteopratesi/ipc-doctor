@@ -437,9 +437,10 @@ What the tool adds to the work by hand:
 build/install/ipcdoctor/bin/ipcdoctor check --from captures/raw/msg-deadlock; echo "exit=$?"
 ```
 
-`capture.sh` saves the output of each `pidin` command in `captures/raw/msg-deadlock/` and prints that path. `check --from` reads the directory as one sample:
+`capture.sh` saves the output of four `pidin` commands in `captures/raw/msg-deadlock/`: the thread lists of steps 6 and 8, without `grep`, then `pidin channels` and `pidin fds`. It prints that path. `check --from` reads the directory as one sample:
 
 ```text
+...
 DEADLOCK: 1 cycle
 
 Cycle 1, in 1 sample:
