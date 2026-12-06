@@ -181,6 +181,7 @@ Why:
 - Without `-v`, that is only with saved captures, the channel of a SEND comes from the queues of the server.
 - If `pidin` stays blocked on a server in a deadlock, `timeout` on the target may not stop it: the process stays until the server exits. `pidin` did not block in the captures of the demos.
 - A process that reads the command line of the remote shell can forge the marker lines. It can also forge its own state: the tool diagnoses the target, it does not defend against it.
+- Started with standard input closed, as with `<&-`, `ipcdoctor mcp` reads a file of the JVM, which the JVM opened on descriptor 0: standard output gets one JSON-RPC error after another until the end of that file, then the server exits with 0. A client starts the server on a pipe.
 
 ## 8. Collection
 
