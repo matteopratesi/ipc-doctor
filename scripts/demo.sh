@@ -10,13 +10,13 @@ set -euo pipefail
 
 TOOL=build/install/ipcdoctor/bin/ipcdoctor
 # Tries, and the pause between two of them in seconds, of the waits for the
-# target, for the page of watch and for the end of watch after SIGTERM.
+# target and for the end of watch after SIGTERM.
 TARGET_TRIES=30
 TARGET_PAUSE=2
-PAGE_TRIES=100
-PAGE_PAUSE=0.2
 STOP_TRIES=100
 STOP_PAUSE=0.2
+# Seconds that watch has to print the address of its page.
+PAGE_TIMEOUT=20
 # Seconds after which a probe of the target is stopped, unless IPCD_SSH_TIMEOUT
 # is lower: a probe that does not end counts as a failed try.
 PROBE_TIMEOUT=10
@@ -51,6 +51,8 @@ if ! [[ $port =~ ^[1-9][0-9]{3,4}$ ]] || ((port < 1024 || port > 65535)); then
 fi
 
 watch_pid=
+# The read side of the standard output of that watch.
+watch_fd=
 scenario_on=
 first=1
 
@@ -69,7 +71,8 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 # On SIGTERM watch stops its child and closes its page, within bounds of its
-# own. A watch still running after the tries gets SIGKILL.
+# own. A watch still running after the tries gets SIGKILL. The read side of
+# its standard output is closed once it has exited.
 stop_watch() {
   local i
   if [[ -n $watch_pid ]]; then
@@ -84,15 +87,10 @@ stop_watch() {
     wait "$watch_pid" 2>/dev/null || :
     watch_pid=
   fi
-}
-
-# False, and the pid forgotten, once the watch of this script has exited.
-watch_alive() {
-  if kill -0 "$watch_pid" 2>/dev/null; then
-    return 0
+  if [[ -n $watch_fd ]]; then
+    exec {watch_fd}<&-
+    watch_fd=
   fi
-  watch_pid=
-  return 1
 }
 
 # Whether a process accepts connections on the port of the page.
@@ -141,27 +139,26 @@ on_target() {
   ipcd_ssh "$1" </dev/null
 }
 
-# A command in the background of a script starts with SIGINT ignored:
-# stop_watch uses SIGTERM. The port is tried before watch starts, so that the
-# wait does not end on the page of another process. watch prints only the
-# address, at a moment of its own: the script prints it once the page answers.
+# A process substitution of a script, like a command in its background,
+# starts with SIGINT ignored: stop_watch uses SIGTERM. With exec, $! is the pid
+# of watch itself. The port is tried first: a page that answers there is not
+# that of this watch. watch prints the address of its page on standard output
+# once the page listens, and nothing else there: the script waits for that
+# line. An end of file means that watch exited, after saying why.
 start_watch() {
-  local i
+  local line status=0
   if port_answers; then
     ipcd_die "port $port is in use"
   fi
-  "$IPCD_ROOT/$TOOL" watch --ssh-command "$IPCD_SSH" --http-port "$port" </dev/null >/dev/null &
+  exec {watch_fd}< <(exec "$IPCD_ROOT/$TOOL" watch --ssh-command "$IPCD_SSH" --http-port "$port" </dev/null)
   watch_pid=$!
-  for ((i = 0; i < PAGE_TRIES; i++)); do
-    if port_answers; then
-      watch_alive || ipcd_die 'watch exited'
-      echo "open http://127.0.0.1:$port/"
-      return 0
-    fi
-    watch_alive || ipcd_die 'watch exited'
-    sleep "$PAGE_PAUSE"
-  done
-  ipcd_die "no page on port $port"
+  IFS= read -r -t "$PAGE_TIMEOUT" -u "$watch_fd" line || status=$?
+  if ((status > 128)); then
+    ipcd_die "no page on port $port"
+  fi
+  ((status == 0)) || ipcd_die 'watch exited'
+  [[ $line == "http://127.0.0.1:$port/" ]] || ipcd_die "watch did not print http://127.0.0.1:$port/"
+  echo "open $line"
 }
 
 # check exits with 1 when it finds a deadlock, as it must after msg-deadlock.
