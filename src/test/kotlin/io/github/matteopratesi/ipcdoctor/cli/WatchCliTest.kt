@@ -153,6 +153,7 @@ class WatchCliTest {
             assertEquals(Result(2, "${url()}\n", "ipcdoctor: $why\nipcdoctor: interrupted\n"), result)
             assertEquals(listOf(Status.PENDING, Status.ERROR), states.map { it.status })
             assertEquals("NO DATA: $why", states[1].headline)
+            assertEquals(listOf("Sample 2", "replay later (1 of 1)", "Graph of sample 1"), states[1].notes.take(3))
         } finally {
             Files.setPosixFilePermissions(later, PosixFilePermissions.fromString("rwx------"))
         }

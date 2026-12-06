@@ -38,7 +38,11 @@ class WatchLoopTest {
         assertEquals(run.states[0].graph, run.states[1].graph)
         assertEquals(run.states[0].graph, run.states[2].graph)
         assertEquals("NO DATA: a", run.states[2].headline)
-        assertEquals(run.states[0].notes.drop(2), run.states[2].notes.drop(2))
+        // Its counts, after the sample they come from.
+        for (failed in run.states.subList(1, 3)) {
+            assertEquals(listOf("Graph of sample 1") + run.states[0].notes.drop(2), failed.notes.drop(2))
+        }
+        assertEquals(run.states[3].notes.size, run.states[3].notes.count { !it.startsWith("Graph of") })
     }
 
     @Test

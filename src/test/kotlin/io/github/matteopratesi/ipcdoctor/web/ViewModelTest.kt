@@ -298,15 +298,20 @@ class ViewModelTest {
         assertEquals("NO DATA: ssh exited with status 255: ?[1mno", failed.headline)
         assertTrue(failed.stale)
         assertEquals(2L, failed.seq)
-        assertEquals(listOf("Sample 2", "live") + last.notes.drop(2), failed.notes)
+        // The counts are those of the graph, and a note says which sample it comes from.
+        assertEquals(listOf("Sample 2", "live", "Graph of sample 1") + last.notes.drop(2), failed.notes)
         assertEquals(last.graph, failed.graph)
         assertEquals(last.cycles, failed.cycles)
         assertEquals(last.warnings, failed.warnings)
+        // The same note while the samples fail.
         val again = ViewModel.failed(3, "live", "x", failed)
         assertEquals(last.graph, again.graph)
+        assertEquals(listOf("Sample 3", "live", "Graph of sample 1") + last.notes.drop(2), again.notes)
+        // No graph, no note: no sample was taken.
         val never = ViewModel.failed(1, "live", "false exited with status 1", ViewModel.starting())
         assertEquals(GraphView.EMPTY, never.graph)
         assertEquals(listOf("Sample 1", "live"), never.notes)
+        assertEquals(listOf("Sample 2", "live"), ViewModel.failed(2, "live", "x", never).notes)
         assertTrue(never.stale)
         assertEquals("NO DATA: false exited with status 1", never.headline)
     }

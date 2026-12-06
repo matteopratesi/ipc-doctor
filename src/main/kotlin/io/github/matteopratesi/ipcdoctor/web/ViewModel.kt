@@ -60,14 +60,23 @@ internal object ViewModel {
         )
     }
 
-    /** After a failed sample: the cycles, warnings and graph of [last], marked stale. */
+    /**
+     * After a failed sample: the cycles, warnings and graph of [last], marked stale. The counts in
+     * the notes are those of the graph, after `Graph of sample <n>`: none if no sample was taken.
+     */
     fun failed(seq: Long, source: String, reason: String, last: ViewState): ViewState = last.copy(
         seq = seq,
         status = Status.ERROR,
         headline = "NO DATA: " + Text.value(reason),
-        notes = listOf("Sample $seq", Text.value(source)) + last.notes.drop(2),
+        notes = listOf("Sample $seq", Text.value(source)) + graphNotes(last),
         stale = true,
     )
+
+    // After the two notes of the sample. A failed state already says where its graph comes from.
+    private fun graphNotes(last: ViewState): List<String> = when (last.status) {
+        Status.STARTING, Status.ERROR -> last.notes.drop(2)
+        else -> listOf("Graph of sample ${last.seq}") + last.notes.drop(2)
+    }
 
     private fun headline(status: Status, report: Report): String = when (status) {
         Status.DEADLOCK -> "DEADLOCK: ${Text.count(report.deadlocks.size, "cycle")}, " +

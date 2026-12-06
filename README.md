@@ -271,7 +271,7 @@ The page:
 
 Red is not the only mark: thickness, dashes and labels tell these apart too.
 
-A failed sample does not stop `watch`. Its reason goes to standard error as `ipcdoctor: <reason>`, once for each run of failures with the same reason. The page says `NO DATA: <reason>` and keeps the last graph, faded; a cycle must again be seen in `--confirm-after` samples in a row.
+A failed sample does not stop `watch`. Its reason goes to standard error as `ipcdoctor: <reason>`, once for each run of failures with the same reason. The page says `NO DATA: <reason>` and keeps the last graph, faded, with its counts after `Graph of sample <n>`, the sample it comes from; a cycle must again be seen in `--confirm-after` samples in a row.
 
 Exit status:
 

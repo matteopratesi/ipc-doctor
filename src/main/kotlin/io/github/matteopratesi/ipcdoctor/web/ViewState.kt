@@ -11,6 +11,7 @@ import kotlinx.serialization.json.Json
  *
  * @property seq the sample shown; 0 before the first one.
  * @property notes facts about the sample, in a fixed order: `Sample <seq>` first, then the source.
+ *   When [stale], then `Graph of sample <n>` before the counts of the graph.
  * @property stale the last sample failed: [cycles], [warnings] and [graph] are those of an earlier one.
  */
 @Serializable
