@@ -71,6 +71,25 @@ class ReplaySourceTest {
     }
 
     @Test
+    fun problemOfTheFirstDirectoryThatCannotBeRead(@TempDir dir: Path) {
+        assertNull(ReplaySource(listOf(ok, msg, chain), loop = false).problem())
+        val missing = dir.resolve("missing")
+        val empty = Files.createDirectory(dir.resolve("empty"))
+        val garbage = Files.createDirectory(dir.resolve("garbage"))
+        copyFiles(msg, garbage)
+        Files.writeString(garbage.resolve("threads-v.txt"), "garbage line\n")
+        // As the sample of each directory says it.
+        val cases = listOf(missing, empty, garbage).associateWith {
+            assertIs<Sample.Failed>(ReplaySource(listOf(it), loop = false).sample(1)).reason
+        }
+        assertEquals("$missing: no such directory", cases[missing])
+        assertEquals("$empty: no threads.txt or threads-v.txt", cases[empty])
+        for ((bad, reason) in cases) {
+            assertEquals(reason, ReplaySource(listOf(ok, bad, missing), loop = true).problem())
+        }
+    }
+
+    @Test
     fun noDirectoryOrNoSample() {
         assertFailsWith<IllegalArgumentException> { ReplaySource(emptyList(), loop = false) }
         assertFailsWith<IllegalArgumentException> { ReplaySource(emptyList(), loop = true) }

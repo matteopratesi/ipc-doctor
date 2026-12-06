@@ -30,10 +30,18 @@ class ReplaySource(private val dirs: List<Path>, private val loop: Boolean) : Sa
     }
 
     /** The directory read as [CaptureDirSource] reads it, with [seq] in the snapshot. No instant. */
-    override fun sample(seq: Long): Sample = when (val sample = CaptureDirSource(listOf(dirs[index(seq)])).sample(1)) {
+    override fun sample(seq: Long): Sample = when (val sample = read(dirs[index(seq)])) {
         is Sample.Taken -> sample.copy(snapshot = sample.snapshot.copy(seq = seq))
         is Sample.Failed -> sample
     }
+
+    /**
+     * Each directory read once, as [sample] reads it: the reason of the first one that fails, with
+     * its path, or null. A directory that fails later only makes its sample fail.
+     */
+    fun problem(): String? = dirs.firstNotNullOfOrNull { (read(it) as? Sample.Failed)?.reason }
+
+    private fun read(dir: Path): Sample = CaptureDirSource(listOf(dir)).sample(1)
 
     private companion object {
         const val MAX_NAME = 40

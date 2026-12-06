@@ -20,7 +20,6 @@ import io.github.matteopratesi.ipcdoctor.collect.ReplaySource
 import io.github.matteopratesi.ipcdoctor.collect.SampleSource
 import io.github.matteopratesi.ipcdoctor.collect.SshCommand
 import io.github.matteopratesi.ipcdoctor.collect.Transport
-import io.github.matteopratesi.ipcdoctor.pidin.CaptureDir
 import io.github.matteopratesi.ipcdoctor.web.StateHub
 import io.github.matteopratesi.ipcdoctor.web.ViewModel
 import io.github.matteopratesi.ipcdoctor.web.ViewState
@@ -89,7 +88,9 @@ internal class WatchCommand(private val out: PrintStream, private val host: Host
     override fun run() {
         // With the context of this command, the usage printed is that of watch.
         usageProblem()?.let { throw UsageError(it).apply { context = currentContext } }
-        replay.firstNotNullOfOrNull { dir -> CaptureDir.problem(dir)?.let { "$dir: $it" } }?.let(::stop)
+        // Each directory is read once, as a sample reads it, before the port is opened.
+        val replaying = replay.takeIf { it.isNotEmpty() }?.let { ReplaySource(it, loop) }
+        replaying?.problem()?.let(::stop)
         val starting = viewJson.encodeToString(ViewState.serializer(), ViewModel.starting())
         val hub = StateHub(starting.toByteArray(Charsets.UTF_8))
         val server = when (val start = WatchServer.start(httpPort ?: DEFAULT_HTTP_PORT, hub)) {
@@ -103,9 +104,8 @@ internal class WatchCommand(private val out: PrintStream, private val host: Host
             server.close()
             throw ProgramResult(EXIT_ERROR)
         }
-        if (replay.isNotEmpty()) {
-            val source = ReplaySource(replay, loop)
-            watch(source, source::label, server, hub, null)
+        if (replaying != null) {
+            watch(replaying, replaying::label, server, hub, null)
         } else {
             transport.transport(host.sshProgram, destination).use { target ->
                 watch(transport.collector(target), { LIVE }, server, hub, target)

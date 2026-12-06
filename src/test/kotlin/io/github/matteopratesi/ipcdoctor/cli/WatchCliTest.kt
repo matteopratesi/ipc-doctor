@@ -4,6 +4,7 @@ package io.github.matteopratesi.ipcdoctor.cli
 import io.github.matteopratesi.ipcdoctor.web.Status
 import io.github.matteopratesi.ipcdoctor.web.ViewState
 import io.github.matteopratesi.ipcdoctor.web.viewJson
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -19,6 +20,7 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.PosixFilePermissions
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -95,6 +97,66 @@ class WatchCliTest {
         val result = watch("--replay", MSG, "--replay", "/nonexistent/x", "--http-port", "0")
         assertEquals(Result(2, "", "ipcdoctor: /nonexistent/x: no such directory\n"), result)
         assertEquals(emptyList(), hooks)
+    }
+
+    @Test
+    fun replayDirectoryThatCannotBeRead(@TempDir dir: Path) {
+        assumeTrue(System.getProperty("user.name") != "root", "root can read anywhere")
+        val closed = Files.createDirectory(dir.resolve("closed"))
+        val locked = Files.createDirectory(dir.resolve("locked"))
+        copy(MSG, closed)
+        copy(MSG, locked)
+        Files.setPosixFilePermissions(locked.resolve("threads-v.txt"), emptySet())
+        Files.setPosixFilePermissions(closed, emptySet())
+        try {
+            for (bad in listOf(closed, locked)) {
+                // Read once before the port is opened, as a sample reads it: nothing on standard output.
+                val args = listOf("watch", "--replay", MSG, "--replay", "$bad", "--http-port", "0")
+                val result = watch(args, sampling(1))
+                assertEquals(Result(2, "", "ipcdoctor: $bad: cannot read the thread list: permission denied\n"), result)
+            }
+        } finally {
+            Files.setPosixFilePermissions(closed, PosixFilePermissions.fromString("rwx------"))
+        }
+        assertEquals(emptyList(), hooks)
+    }
+
+    @Test
+    fun replayDirectoryWithAThreadListThatCannotBeRead(@TempDir dir: Path) {
+        copy(MSG, dir)
+        Files.writeString(dir.resolve("threads-v.txt"), "garbage line\n")
+        val result = watch(listOf("watch", "--replay", "$dir", "--http-port", "0"), sampling(1))
+        val why = "cannot read the thread list: threads-v.txt:1: unexpected header: 'garbage line'"
+        assertEquals(Result(2, "", "ipcdoctor: $dir: $why\n"), result)
+        assertEquals(emptyList(), hooks)
+    }
+
+    @Test
+    fun replayDirectoryThatCannotBeReadAfterTheStart(@TempDir dir: Path) {
+        assumeTrue(System.getProperty("user.name") != "root", "root can read anywhere")
+        val later = Files.createDirectory(dir.resolve("later"))
+        copy(MSG, later)
+        // Closed after the first sample: the second one fails, and watch goes on.
+        val closing = Host(
+            sshProgram = "/nonexistent/x",
+            pause = { ms ->
+                pauses += ms
+                states += state()
+                if (pauses.size == 1) Files.setPosixFilePermissions(later, emptySet())
+                if (pauses.size == 2) throw InterruptedException()
+            },
+            onShutdown = { hooks += it },
+        )
+        try {
+            val result = watch(listOf("watch", "--replay", "$later", "--http-port", "0"), closing)
+            val why = "$later: cannot read the thread list: permission denied"
+            assertEquals(Result(2, "${url()}\n", "ipcdoctor: $why\nipcdoctor: interrupted\n"), result)
+            assertEquals(listOf(Status.PENDING, Status.ERROR), states.map { it.status })
+            assertEquals("NO DATA: $why", states[1].headline)
+        } finally {
+            Files.setPosixFilePermissions(later, PosixFilePermissions.fromString("rwx------"))
+        }
+        assertClosed()
     }
 
     @Test
@@ -233,6 +295,11 @@ class WatchCliTest {
             PrintStream(err, true, Charsets.UTF_8).use { e -> run(args.toTypedArray(), o, e, host) }
         }
         return Result(status, out.toString(Charsets.UTF_8), err.toString(Charsets.UTF_8))
+    }
+
+    private fun copy(from: String, to: Path) {
+        val files = Files.list(Path.of(from)).use { it.toList() }
+        for (file in files.filter { "${it.fileName}".endsWith(".txt") }) Files.copy(file, to.resolve(file.fileName))
     }
 
     // Prints the capture of [scenario] as the remote command would, with the nonce taken from its
