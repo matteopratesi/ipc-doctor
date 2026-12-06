@@ -138,6 +138,8 @@ The `check` command of the host tool:
 
 The `watch` command takes samples in the same way until it is stopped, and serves a local page that draws the wait-for graph of the latest one.
 
+The `mcp` command serves the same check to a Model Context Protocol client, on standard input and output.
+
 The model and its limits: [`docs/MODEL.md`](docs/MODEL.md).
 
 ## Requirements
@@ -335,6 +337,69 @@ Exit status:
 
 The page is served on 127.0.0.1 only, and the tool listens on no other address. There is no authentication: anyone with a session on the machine can read it, with the names, pids and states of the processes of the target. To look at it from another machine, forward the port over SSH with the same number on both ends, as the port is part of the `Host` check: on that machine run `ssh -L 8787:127.0.0.1:8787 <host>`, where `<host>` runs `watch`, then open `http://127.0.0.1:8787/` in its browser. A request is answered only if its `Host` is `127.0.0.1` or `localhost` with the port in use, and its `Origin`, if it has one, is `http://` followed by that `Host` in lowercase: the two names are two origins. Only GET is served, and the body of a request is never read. The page asks only its own address: its script and style, the vendored Cytoscape.js, the state at `/api/state` and its updates at `/events`. It makes no request to the network; the link to the QNX documentation opens only on a click.
 
+## MCP
+
+```text
+ipcdoctor mcp --from <dir> [--from <dir>]...
+ipcdoctor mcp [-p <port>] [-i <file>] [-o <option>]... <destination> [<sample options>]
+ipcdoctor mcp --ssh-command <executable> [<sample options>]
+```
+
+`mcp` serves the check to a [Model Context Protocol](https://modelcontextprotocol.io/) client that starts it as a child process: JSON-RPC 2.0 on standard input and standard output, a message on each line. The source and the options are those of [`check`](#check), without `--format` and `--report`, and they are fixed when the server starts. The server has a single tool, `ipc_check`, which takes no arguments: each call runs the check on that source and returns the text that `check` prints.
+
+| Request | Answer |
+|---|---|
+| `server/discover` | The revision served without a session, `2026-07-28`, and the `tools` capability |
+| `initialize` | For the clients of revisions `2025-11-25` and `2025-06-18`. To any other revision asked, the server answers `2025-11-25` |
+| `ping` | An empty result, for the clients that use `initialize` |
+| `tools/list` | `ipc_check` |
+| `tools/call` | The result of the check, as text |
+| `notifications/cancelled` | The check in progress for that request is stopped, with its child process, and gets no answer |
+
+The result of `ipc_check`:
+
+- With `OK` or `DEADLOCK`: the text of `check`, then the warnings under `Warnings:`, the first 10 and a count of the others. `isError` is false: a deadlock found is a result.
+- With a failed check: `ERROR: <reason>`, and `isError` is true. The server goes on.
+- The text is lines of printable ASCII, at most 16384 characters in all: a longer one is cut, and ends with a count of the lines left out. `check --format json` gives the whole report.
+
+A client that reads its servers from an `mcpServers` object takes an entry such as:
+
+```json
+{
+  "mcpServers": {
+    "ipcdoctor": {
+      "command": "<repository>/build/install/ipcdoctor/bin/ipcdoctor",
+      "args": ["mcp", "--ssh-command", "<directory>/vm-ssh.sh"]
+    }
+  }
+}
+```
+
+Give absolute paths: the client chooses the directory the server starts in.
+
+- Nothing in a request reaches the command line of `ssh`, the command run on the target or a file path: a request can only ask for the check that the command line of `mcp` describes. Arguments to `ipc_check` are refused.
+- Only a single check runs at any moment. A call that arrives during another gets an error result.
+- An input line longer than 262144 bytes, text that is not JSON, a batch or an unknown method gets a JSON-RPC error, and the server goes on. If the id of the line cannot be read, the error has no `id`, as revisions `2026-07-28` and `2025-11-25` allow. Revision `2025-06-18` requires one: in its session such a line gets no answer, only a line on standard error.
+- Standard output carries only protocol messages, in ASCII. Standard error gets usage errors, failed reads and writes, internal errors, and the lines left without an answer.
+- Process and thread names in a result are read from the target, and a path given with `--from` can be in an error. They are data: a client should not take them as instructions.
+- No resources, prompts, logging, progress or subscriptions, and no revision before `2025-06-18`.
+
+When standard input ends, a check in progress ends first and its answer is written; then the server exits.
+
+A check that runs longer than the value of `--timeout` for each sample, its default for each `--from` directory, plus the pauses between samples, is interrupted and its call gets an error result; if it has not ended within the value of `--timeout` more, the server writes `ipcdoctor: the check did not stop when interrupted` to standard error and exits with 2.
+
+If standard output does not take a message within the value of `--timeout`, its default with `--from`, the server stops the check in progress with its child process, writes `ipcdoctor: standard output blocked` to standard error and exits with 2. If standard error does not take its lines, the server goes on and drops the oldest of those waiting; before it exits, it waits for the others within the same limit.
+
+Exit status:
+
+| Status | When |
+|---|---|
+| 0 | Standard input ended; or the help asked for with `--help` |
+| 2 | Usage error; failed read of standard input; failed or blocked write to standard output; a check that did not stop when interrupted; no memory left outside a check |
+| 128 plus the signal number | Stopped by a signal: no new message begins, and the child in progress is stopped as `check` does |
+
+`mcp` never exits with 1: a deadlock is in the result of the call.
+
 ## SSH
 
 With a destination the tool runs the `ssh` found in `PATH`:
@@ -359,6 +424,7 @@ ssh -o BatchMode=yes [-p <port>] [-i <file>] [-o <option>]... -o UpdateHostKeys=
 - At most 8 pages, or tabs, get the updates as a stream; the others ask for the state at a fixed interval, and try the stream again from time to time. The server uses at most 16 threads and, where the JDK reads `jdk.httpserver.maxConnections`, 64 connections. A local process that keeps them busy, with requests left half sent or connections left open, keeps the page from answering until it closes them; the sampling goes on and Ctrl-C still works.
 - Some malformed requests, such as one without a `Host` header, with two, or with an invalid URI, are refused by the HTTP server of the JDK before the tool sees them: the answer is a short fixed error page, without the headers that the tool sets on its own answers, such as `Content-Security-Policy`.
 - Channel flags are shown in hex, as `pidin` prints them. CONDVAR and SEM waits are marked on the page and not followed.
+- The MCP server runs a single check at a time, returns text only, and cannot tell a client which names in a result to trust: they come from the target.
 
 The full list: [`docs/MODEL.md`](docs/MODEL.md#7-limits).
 
@@ -386,7 +452,7 @@ Exit status of the scripts: 0 success, 1 failure, 2 usage error or invalid varia
 | `scripts/demo.sh` | The demo sequence, one step at each Enter |
 | `testdata/pidin/` | Reduced `pidin` output for each scenario, with the expected verdict in `EXPECTED.md` |
 | `docs/` | `MODEL.md`: the wait-for model and its limits |
-| `src/main/kotlin/` | Host tool: `pidin` parser, snapshot model, wait-for graph, collection over SSH, command line, page server and view state |
+| `src/main/kotlin/` | Host tool: `pidin` parser, snapshot model, wait-for graph, collection over SSH, command line, page server, view state and MCP server |
 | `src/main/resources/web/` | The page of `watch`: `index.html`, `style.css`, `app.js`; in `vendor/`, Cytoscape.js 3.35.0 and its license |
 | `src/test/kotlin/` | Tests of the host tool |
 | `gw`, `gradlew`, `gradle/`, `*.gradle.kts`, `gradle.properties` | Gradle build |

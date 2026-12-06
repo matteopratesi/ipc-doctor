@@ -47,6 +47,7 @@ class DeadlockTracker internal constructor(private val confirmAfter: Int, privat
             unconfirmed = unconfirmed,
             waits = analysis.waits,
             warnings = warnings.toList(),
+            warningsNotShown = warnings.hidden,
         )
     }
 
@@ -88,7 +89,11 @@ class DeadlockTracker internal constructor(private val confirmAfter: Int, privat
 /** The warnings of a report: the first [Report.MAX_WARNINGS], then a count of the others. */
 private class ReportWarnings {
     private val shown = ArrayList<String>()
-    private var hidden = 0
+
+    /** The warnings that [toList] leaves out, counted by its last line. */
+    var hidden = 0
+        private set
+
     private var cyclesNotSeen = 0
 
     fun add(warning: () -> String) {
