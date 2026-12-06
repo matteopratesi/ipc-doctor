@@ -88,15 +88,17 @@ main {
   min-height: 0;
 }
 
+/* Narrower than both bases, the graph and the panel share the width, the panel down to its minimum. */
 .view {
   display: flex;
-  flex: 1;
+  flex: 1 1 380px;
   flex-direction: column;
   min-width: 0;
 }
 
 .toolbar {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   align-items: center;
   padding: 6px 16px;
@@ -195,7 +197,8 @@ main {
 }
 
 .panel {
-  flex: 0 0 380px;
+  flex: 0 1 380px;
+  min-width: 240px;
   overflow-y: auto;
   border-left: 1px solid var(--line);
   background: var(--panel);
