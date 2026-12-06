@@ -51,11 +51,12 @@ chmod +x ~/qnx-ssh
 export IPCD_SSH=$HOME/qnx-ssh
 ```
 
-Build the demo programs, copy them to the target and run the demo:
+Build the demo programs, copy them to the target, build the host tool and run the demo:
 
 ```bash
 ./scripts/build-demo.sh     # qcc: output in demo/build/x86_64/
 ./scripts/deploy-demo.sh    # copies the programs to /tmp/ipcd on the target
+./gw installDist            # the host tool: output in build/install/ipcdoctor/
 ./scripts/demo.sh           # the whole sequence, one step at each Enter
 ```
 
