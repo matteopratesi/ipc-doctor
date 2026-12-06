@@ -390,3 +390,101 @@ As in the deadlock, demo-client waits for audio-srv and audio-srv `rx-1` waits f
 ```
 
 The chain ended by itself, and the three threads of the servers are free again.
+
+## 9. The same answer from `ipcdoctor check`
+
+Start the deadlock again and run `check` from the host. It runs `pidin` on the target through `IPCD_SSH`, takes two samples and follows the waits:
+
+```bash
+./scripts/scenario.sh msg-deadlock
+build/install/ipcdoctor/bin/ipcdoctor check --ssh-command "$IPCD_SSH"; echo "exit=$?"
+```
+
+```text
+     pid tid name               thread name          STATE          Blocked
+ 5857302   1 audio-srv          rx-0                 REPLY          5881879
+ 5881879   1 config-srv         rx-0                 SEND           5857302
+ 5906456   1 demo-client        main                 REPLY          5857302
+DEADLOCK: 1 cycle
+
+Cycle 1, in 2 consecutive samples:
+  audio-srv 5857302 thread 1 "rx-0": REPLY on config-srv 5881879, channel 1 (SendQ 0, ReceiveQ 0, ReplyQ 1)
+  config-srv 5881879 thread 1 "rx-0": SEND on audio-srv 5857302, channel 1 (SendQ 1, ReceiveQ 0, ReplyQ 1)
+Blocked behind it:
+  demo-client 5906456 thread 1 "main": REPLY on audio-srv 5857302, channel 1 (SendQ 1, ReceiveQ 0, ReplyQ 1)
+Why:
+  audio-srv thread 1 waits for a reply from config-srv. Threads of config-srv in SEND, REPLY, MUTEX or JOIN: thread 1 (SEND).
+  config-srv thread 1 sends to audio-srv on channel 1, and no thread of audio-srv is in RECEIVE on it. Threads of audio-srv in SEND, REPLY, MUTEX or JOIN: thread 1 (REPLY).
+  These threads stay blocked until one of the processes is stopped.
+exit=1
+```
+
+The pids are new: the scenario started again. The two lines of the cycle are points 2 and 3 of step 7, `Blocked behind it` is point 1, and `Why` is the reasoning on the single thread of each server.
+
+What the tool adds to the work by hand:
+
+- One command from the host reads threads, channels and connections. Nothing is installed or written on the target.
+- A cycle counts only if it is in every sample: the second look of step 8, done each time.
+- With incomplete data it does not report a deadlock.
+- The exit status is 0 without a deadlock, 1 with one and 2 on an error, for a script or a CI job.
+
+`check` also reads saved output, so you can capture on a target in the field and look later:
+
+```bash
+./scripts/capture.sh msg-deadlock
+build/install/ipcdoctor/bin/ipcdoctor check --from captures/raw/msg-deadlock; echo "exit=$?"
+```
+
+`capture.sh` saves the output of each `pidin` command in `captures/raw/msg-deadlock/` and prints that path. `check --from` reads the directory as one sample:
+
+```text
+DEADLOCK: 1 cycle
+
+Cycle 1, in 1 sample:
+...
+exit=1
+```
+
+On the slow chain, run `check` right after the script:
+
+```bash
+./scripts/scenario.sh slow-chain
+build/install/ipcdoctor/bin/ipcdoctor check --ssh-command "$IPCD_SSH"; echo "exit=$?"
+```
+
+```text
+     pid tid name               thread name          STATE          Blocked
+ 6668310   1 audio-srv          rx-0                 RECEIVE        1
+ 6668310   2 audio-srv          rx-1                 REPLY          6692887
+ 6692887   1 config-srv         rx-0                 NANOSLEEP
+ 6717464   1 demo-client        main                 REPLY          6668310
+OK: no deadlock in 2 samples
+Blocking waits: 3, all open:
+  ksh 57351 thread 1 "1": REPLY on devc-ser8250 49157, channel 1 (SendQ 0, ReceiveQ 1, ReplyQ 1): open, no thread of devc-ser8250 is in SEND, REPLY, MUTEX or JOIN
+  audio-srv 6668310 thread 2 "rx-1": REPLY on config-srv 6692887, channel 1 (SendQ 0, ReceiveQ 0, ReplyQ 1): open, no thread of config-srv is in SEND, REPLY, MUTEX or JOIN
+  demo-client 6717464 thread 1 "main": REPLY on audio-srv 6668310, channel 1 (SendQ 0, ReceiveQ 1, ReplyQ 1): open, a thread it waits for is not blocked
+exit=0
+```
+
+Every wait is open, with the reason why it can still end; the first is the shell of step 7. If the chain ended before `check` ran, the demo threads are not listed: start the scenario again and run `check` at once.
+
+## 10. Watch it happen
+
+`watch` takes samples until you stop it, and serves a page on 127.0.0.1 with the graph of who waits for whom:
+
+```bash
+build/install/ipcdoctor/bin/ipcdoctor watch --ssh-command "$IPCD_SSH"
+```
+
+```text
+http://127.0.0.1:8787/
+```
+
+Open the address in a browser. In another terminal, go to the repository, export `IPCD_SSH` as in step 2, and start the two scenarios one after the other:
+
+```bash
+./scripts/scenario.sh ok-idle
+./scripts/scenario.sh msg-deadlock
+```
+
+With `ok-idle` the strip at the top of the page is green, `OK: no deadlock`. With `msg-deadlock` it turns amber, `Possible deadlock`, then red, `DEADLOCK`, once the cycle is in two samples in a row. The cycle has thick red arrows, demo-client a thin dashed red one. A click on the title of the cycle, in the panel, selects its threads. Ctrl-C in the first terminal stops `watch`.
