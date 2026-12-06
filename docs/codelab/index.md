@@ -592,3 +592,4 @@ To go further:
 - [`testdata/pidin/README.md`](../../testdata/pidin/README.md): the formats of `pidin` on QNX OS 8.0.
 - [Channels and connections](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.sys_arch/topic/ipc_Channels.html) and [Robust implementations with Send/Receive/Reply](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.sys_arch/topic/ipc_Robust.html).
 - [`slay`](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/s/slay.html), which `scenario.sh` uses to stop the programs.
+- [`ipcdoctor mcp`](../../README.md#mcp): the same check, served to a Model Context Protocol client.
