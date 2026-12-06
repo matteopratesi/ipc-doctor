@@ -190,16 +190,15 @@ class McpServerTest {
     @Test
     fun inputEndsDuringACheck() {
         val check = Held()
-        live(check).use { server ->
+        val served = CountDownLatch(1)
+        live(check, inputEnd = served::countDown).use { server ->
             server.send(modernCall("2"))
             check.started.awaitOrFail("the check did not start")
             server.feed.end()
-            server.feed.endRead.awaitOrFail("the end of the input was not read")
-            // The reader puts the end on the queue of the server, then ends: the server takes the
-            // end before the result of the check, which comes after the release.
-            val reader = server.feed.reader ?: fail("no reader of the input")
-            reader.join(TimeUnit.SECONDS.toMillis(WAIT_SECONDS))
-            assertFalse(reader.isAlive, "the reader of the input did not end")
+            // The server has served the end of the input, and the check still runs: an interrupt
+            // sent at the end shows here, or in the result, as the release comes after it.
+            served.awaitOrFail("the end of the input was not served")
+            assertEquals(1L, check.interrupted.count, "the check was interrupted")
             check.release.countDown()
             assertEquals(Ended.INPUT_CLOSED, server.ended())
             assertEquals(listOf(TEXT_OK), server.out.messages().map { it.result().text() })
@@ -484,20 +483,32 @@ class McpServerTest {
         return Served(ended, out.messages(), log)
     }
 
-    private fun live(check: () -> Report = { OK }, output: OutputStream? = null, waits: Waits = WAITS) =
-        Live(check, output, waits).also { it.start() }
+    private fun live(
+        check: () -> Report = { OK },
+        output: OutputStream? = null,
+        waits: Waits = WAITS,
+        inputEnd: () -> Unit = {},
+    ) = Live(check, output, waits, inputEnd).also { it.start() }
 
     private class Served(val ended: Ended, val messages: List<JsonObject>, val log: List<String>) {
         fun byId(id: String): JsonObject = messages.single { it["id"].toString() == id }
     }
 
-    // A server on a thread of its own, fed a line at a time. Closing ends its input.
-    private class Live(check: () -> Report, output: OutputStream?, waits: Waits) : AutoCloseable {
+    // A server on a thread of its own, fed a line at a time. Closing ends its input. [inputEnd] is
+    // called once the server has served the end of its input.
+    private class Live(
+        check: () -> Report,
+        output: OutputStream?,
+        waits: Waits,
+        inputEnd: () -> Unit,
+    ) : AutoCloseable {
         val feed = Feed()
         val out = Lines()
         val log = ConcurrentLinkedQueue<String>()
         private val task = FutureTask {
-            McpServer(feed, output ?: out, check, INFO, waits) { log += it }.serve()
+            val server = McpServer(feed, output ?: out, check, INFO, waits) { log += it }
+            server.onInputEnd = inputEnd
+            server.serve()
         }
 
         fun start() = Thread(task, "test-serve").apply { isDaemon = true }.start()

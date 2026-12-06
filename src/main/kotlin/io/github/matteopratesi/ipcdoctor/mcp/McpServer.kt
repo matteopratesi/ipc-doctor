@@ -69,6 +69,12 @@ internal class McpServer(
     private var inputEnded = false
 
     /**
+     * Called by the thread that serves once it has served the end of the input, before it takes
+     * another event. Set only by tests, before [serve].
+     */
+    internal var onInputEnd: () -> Unit = {}
+
+    /**
      * Serves until the input ends and the check in progress is answered, or until a read or a
      * write fails, a write does not end in time, or a check does not end in time once interrupted:
      * then the check in progress is interrupted. Called once.
@@ -93,7 +99,10 @@ internal class McpServer(
                     is Event.Line -> line(event.bytes)
                     Event.TooLong -> withoutId(TOO_LONG)
                     is Event.Done -> done(event)
-                    Event.InputClosed -> inputEnded = true
+                    Event.InputClosed -> {
+                        inputEnded = true
+                        onInputEnd()
+                    }
                     is Event.InputFailed -> return inputFailed(event.error)
                 }
             } catch (ignored: Blocked) {

@@ -126,8 +126,10 @@ class McpProcessTest {
             pid(started)
             assertTrue(READER in threads(server.process), "no thread $READER in mcp")
             server.closeInput()
-            // The reader puts the end on the queue of the server, then ends: the server takes the
-            // end before the result of the check, which comes after the release.
+            // The reader puts the end on the queue of the server, then ends: the end is queued
+            // before the result of the check, which comes after the release. This test does not
+            // show that the server has served the end by then: McpServerTest.inputEndsDuringACheck
+            // does, with the check held until then.
             assertTrue(poll { READER !in threads(server.process) }, "the end of the input was not read")
             release(go)
             assertEquals(0, server.exit())
