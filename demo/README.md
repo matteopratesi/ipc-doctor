@@ -1,6 +1,6 @@
 # Demo programs
 
-C programs for QNX OS 8.0 that put the target in a known state. The deadlocks are intentional. Build, deploy and run them with the scripts in `scripts/`: see the [Quick start](../README.md#quick-start).
+C programs for QNX OS 8.0 that put the target in a known state. The deadlocks are intentional. Build, deploy and run them with the scripts in `scripts/`: see [Full demo on QNX OS 8.0](../README.md#full-demo-on-qnx-os-80).
 
 ## Programs
 
