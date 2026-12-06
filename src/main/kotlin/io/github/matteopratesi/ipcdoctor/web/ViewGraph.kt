@@ -75,9 +75,16 @@ internal class Roles(report: Report) {
 /**
  * The processes that were active and the threads that were involved in earlier samples and are
  * still in the thread list, with the same pid and tid. They stay in the default view when their
- * wait ends, so that the graph does not jump. Immutable.
+ * wait ends, so that the graph does not jump. A process with no thread drawn and no wait pointing
+ * to it leaves after [KEEP_EMPTY] such samples in a row. Immutable.
+ *
+ * @property empty for each of those processes, the samples in a row so far.
  */
-internal class Drawn private constructor(private val processes: Set<Int>, private val threads: Set<Long>) {
+internal class Drawn private constructor(
+    private val processes: Set<Int>,
+    private val threads: Set<Long>,
+    private val empty: Map<Int, Int>,
+) {
     fun process(pid: Int): Boolean = pid in processes
 
     fun thread(pid: Int, tid: Int): Boolean = ThreadIndex.key(pid, tid) in threads
@@ -85,26 +92,47 @@ internal class Drawn private constructor(private val processes: Set<Int>, privat
     /** Adds what [analysis] involves, and leaves out what its thread list no longer has. */
     fun next(analysis: Analysis): Drawn {
         val involved = Involved(analysis)
-        val pids = HashSet<Int>()
-        val keys = HashSet<Long>()
+        val listed = HashSet<Int>()
+        val threads = HashSet<Long>()
+        // The processes with a thread drawn.
+        val full = HashSet<Int>()
         for (process in analysis.snapshot.processes) {
-            if (THREADS in process.seenIn) {
-                pids += process.pid
-                for (thread in process.threads) keys += ThreadIndex.key(process.pid, thread.tid)
+            if (THREADS !in process.seenIn) continue
+            listed += process.pid
+            for (thread in process.threads) {
+                val key = ThreadIndex.key(process.pid, thread.tid)
+                if (key in this.threads || key in involved.threads) {
+                    threads += key
+                    full += process.pid
+                }
             }
         }
-        val processes = (processes.asSequence() + involved.processes).filterTo(HashSet()) { it in pids }
-        val threads = (threads.asSequence() + involved.threads).filterTo(HashSet()) { it in keys }
-        return Drawn(processes, threads)
+        val processes = involved.processes.filterTo(HashSet()) { it in listed }
+        val empty = HashMap<Int, Int>()
+        for (pid in this.processes) {
+            if (pid !in listed || pid in processes) continue
+            val count = if (pid in full) 0 else this.empty.getOrDefault(pid, 0) + 1
+            if (count < KEEP_EMPTY) {
+                processes += pid
+                if (count > 0) empty[pid] = count
+            }
+        }
+        return Drawn(processes, threads, empty)
     }
 
     companion object {
         const val THREADS = "threads"
-        val NONE = Drawn(emptySet(), emptySet())
+
+        // Fewer samples would make the graph jump at each request to a slow server.
+        const val KEEP_EMPTY = 10
+        val NONE = Drawn(emptySet(), emptySet(), emptyMap())
     }
 }
 
-/** The classes of an element: its kind, then one of deadlock, victim, unconfirmed and open, then the others. */
+/**
+ * The classes of an element: its kind, then one of deadlock, victim, unconfirmed and open, or victim
+ * and unconfirmed for a thread behind an unconfirmed cycle, then the others.
+ */
 internal object Classes {
     fun thread(role: Role?, wait: BlockedWait?, state: String, idle: Boolean): String = listOfNotNull(
         "thread",
@@ -116,21 +144,32 @@ internal object Classes {
     fun edge(wait: BlockedWait, role: Role?): String =
         listOfNotNull(wait.state.lowercase(), mark(role, wait)).joinToString(" ")
 
-    /** For a process: deadlock, then unconfirmed, then victim, from the roles of its threads. */
-    fun process(roles: Collection<Role>, partial: Boolean, idle: Boolean): String {
+    /**
+     * For a process, from the roles of its threads: deadlock with a thread in a confirmed cycle, then
+     * unconfirmed with one in another cycle, then victim with one behind a cycle. [below]: on the
+     * ring, under its centre, with the title under the box.
+     */
+    fun process(roles: Collection<Role>, partial: Boolean, below: Boolean, idle: Boolean): String {
         val mark = when {
             Role.CYCLE in roles -> "deadlock"
-            Role.UNCONFIRMED_CYCLE in roles || Role.UNCONFIRMED_VICTIM in roles -> "unconfirmed"
-            Role.VICTIM in roles -> "victim"
+            Role.UNCONFIRMED_CYCLE in roles -> "unconfirmed"
+            Role.VICTIM in roles || Role.UNCONFIRMED_VICTIM in roles -> "victim"
             else -> null
         }
-        return listOfNotNull("process", mark, "partial".takeIf { partial }, "idle".takeIf { idle }).joinToString(" ")
+        return listOfNotNull(
+            "process",
+            mark,
+            "partial".takeIf { partial },
+            "below".takeIf { below },
+            "idle".takeIf { idle },
+        ).joinToString(" ")
     }
 
     private fun mark(role: Role?, wait: BlockedWait?): String? = when (role) {
         Role.CYCLE -> "deadlock"
         Role.VICTIM -> "victim"
-        Role.UNCONFIRMED_CYCLE, Role.UNCONFIRMED_VICTIM -> "unconfirmed"
+        Role.UNCONFIRMED_CYCLE -> "unconfirmed"
+        Role.UNCONFIRMED_VICTIM -> "victim unconfirmed"
         null -> "open".takeIf { wait?.open != null }
     }
 }
@@ -249,7 +288,7 @@ internal class ViewGraph private constructor(private val analysis: Analysis, rep
     }
 
     // A box for each process drawn, by pid, with its threads drawn, by tid. The default view leaves
-    // out the idle ones.
+    // out the idle ones; the view of every process puts them on shelves, under the ring of the others.
     private fun place(selection: Selection): Placements {
         val all = ArrayList<GraphLayout.Box>()
         val active = ArrayList<GraphLayout.Box>()
@@ -261,7 +300,8 @@ internal class ViewGraph private constructor(private val analysis: Analysis, rep
             all += GraphLayout.Box(id, ids)
             if (!idleProcess[p]) active += GraphLayout.Box(id, ids.filterIndexed { i, _ -> !idleThread[threads[i]] })
         }
-        return Placements(GraphLayout.place(active, ring = true), GraphLayout.place(all, ring = false))
+        val ring = active.mapTo(HashSet()) { it.id }
+        return Placements(GraphLayout.place(active, ring), GraphLayout.place(all, ring))
     }
 
     // In the thread list, and not the pidin that took the sample: a pidin that no wait names.
@@ -290,8 +330,8 @@ internal class ViewGraph private constructor(private val analysis: Analysis, rep
         val threadRoles = nodes.mapNotNull { roles.of(process.pid, index.nodes[it].tid) }.toSet()
         val label = Labels.process(process)
         val detail = ViewDetail.process(process, nodes.map { index.nodes[it].thread })
-        val classes = Classes.process(threadRoles, process.partial, idleProcess[p])
         val id = processId(process.pid)
+        val classes = Classes.process(threadRoles, process.partial, id in placed.active.below, idleProcess[p])
         return NodeView(NodeData(id, null, label, detail), classes, placed.active.at[id], placed.all.at.getValue(id))
     }
 

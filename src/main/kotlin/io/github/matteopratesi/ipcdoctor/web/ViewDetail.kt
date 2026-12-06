@@ -21,12 +21,17 @@ import java.util.Locale
 internal object ViewDetail {
     const val MAX_ROWS = 40
 
+    // Rows with the text of pidin as it prints it, where a letter after an id marks a side channel:
+    // the label says where it comes from.
+    const val BLOCKED = "Blocked (pidin)"
+    const val CONNECTION = "Connection (pidin fds)"
+
     fun thread(process: ProcessInfo, thread: ThreadInfo, wait: BlockedWait?, role: Role?): List<List<String>> {
         val rows = listOfNotNull(
             row("Process", Names.of(process.name, process.pid)),
             row("Thread", "${thread.tid} \"${thread.name}\""),
             row("State", thread.state),
-            thread.blockedRaw.takeIf { it.isNotEmpty() }?.let { row("Blocked", it) },
+            thread.blockedRaw.takeIf { it.isNotEmpty() }?.let { row(BLOCKED, it) },
             wait?.let(::waitsFor)?.let { row("Waits for", it) },
             result(role, wait, thread.state)?.let { row("Result", it) },
         )
@@ -58,7 +63,7 @@ internal object ViewDetail {
             on?.let(EdgeRows::queues)?.let { row("Queues", it) },
             ends.flags(wait)?.let { row("Channel flags", it) },
             on?.mutex?.let { row("Mutex", it) },
-        ) + ends.connections(wait).map { row("Connection", it) } +
+        ) + ends.connections(wait).map { row(CONNECTION, it) } +
             listOfNotNull(result(role, wait, wait.state)?.let { row("Result", it) })
         return capped(rows.asSequence(), rows.size)
     }
@@ -86,8 +91,11 @@ internal object ViewDetail {
     private fun waitsFor(wait: BlockedWait): String? =
         wait.on?.let { ThreadLine.of(wait).removePrefix(ThreadLine.of(wait.copy(on = null)) + " on ") }
 
-    private fun threadLine(thread: ThreadInfo): String =
-        "\"${thread.name}\", ${thread.state}" + if (thread.blockedRaw.isEmpty()) "" else ", ${thread.blockedRaw}"
+    // The text of pidin with the label of its row in the details of the thread.
+    private fun threadLine(thread: ThreadInfo): String {
+        val blocked = thread.blockedRaw.takeIf { it.isNotEmpty() }?.let { ", $BLOCKED: $it" } ?: ""
+        return "\"${thread.name}\", ${thread.state}$blocked"
+    }
 
     private fun row(label: String, value: String): List<String> = listOf(label, Text.value(value))
 

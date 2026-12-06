@@ -63,6 +63,34 @@ class WebResourcesTest {
         assertTrue(script.contains("'use strict';"))
     }
 
+    @Test
+    fun everyIdOfTheScriptIsInThePage() {
+        val ids = Regex("""getElementById\('([^']+)'\)""").findAll(text("web/app.js"))
+            .map { it.groupValues[1] }.toList()
+        assertTrue(ids.isNotEmpty())
+        val html = text("web/index.html")
+        assertEquals(emptyList(), ids.filter { "id=\"$it\"" !in html })
+    }
+
+    @Test
+    fun theLegend() {
+        val legend = Regex("<ul class=\"legend\"[^>]*>(.*?)</ul>", RegexOption.DOT_MATCHES_ALL)
+            .find(text("web/index.html"))?.groupValues?.get(1)
+        assertNotNull(legend)
+        val swatches = Regex("""<li><span class="swatch ([a-z-]+)"></span>[^<]+</li>""").findAll(legend)
+            .map { it.groupValues[1] }.toList()
+        assertEquals(LEGEND_ENTRIES, Regex("<li>").findAll(legend).count())
+        assertEquals(LEGEND_ENTRIES, swatches.size)
+        val css = text("web/style.css")
+        assertEquals(emptyList(), swatches.filter { !Regex("""\.swatch\.$it(?![\w-])""").containsMatchIn(css) })
+    }
+
+    @Test
+    fun everyFitHasTheCap() {
+        // The only call is in fitTo, which keeps the zoom under FIT_MAX_ZOOM.
+        assertEquals(1, Regex("""\bcy\.fit\(""").findAll(text("web/app.js")).count())
+    }
+
     private fun bytes(name: String): ByteArray =
         checkNotNull(javaClass.classLoader.getResourceAsStream(name)) { name }.use { it.readAllBytes() }
 
@@ -76,6 +104,7 @@ class WebResourcesTest {
             "web/vendor/cytoscape.min.js",
             "web/vendor/cytoscape.LICENSE",
         )
+        const val LEGEND_ENTRIES = 7
         const val CYTOSCAPE_SHA256 = "71fa9ebec21a7ca2c40cff6aacc30d1f6464e363662ad4b2c197e1adc770cd94"
         const val QNX_DOCUMENTATION = "https://www.qnx.com/developers/docs/8.0/" +
             "com.qnx.doc.neutrino.getting_started/topic/s1_msg_sendhierarchy.html"

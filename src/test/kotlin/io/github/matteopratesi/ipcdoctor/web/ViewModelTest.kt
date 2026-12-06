@@ -62,14 +62,17 @@ class ViewModelTest {
         assertEquals(edges, state.graph.edges.associate { it.data.id to it.classes })
         assertEquals("process idle", node(state, "p-1").classes)
         assertEquals("process deadlock", node(state, "p-6508566").classes)
-        assertEquals("process victim", node(state, "p-6541336").classes)
+        assertEquals("process victim below", node(state, "p-6541336").classes)
         assertEquals("thread deadlock", node(state, "t-6508566-1").classes)
         assertEquals(emptyList(), state.graph.nodes.filter { "pidin" in it.data.label })
-        // A box for each process of the default view, the first one on the left; its only thread at its centre.
+        // A box for each process of the default view, the first one at the top, the titles of the two
+        // others under them; its only thread at its centre.
         val boxes = listOf("p-6508566", "p-6524951", "p-6541336").mapNotNull { node(state, it).at }
         assertEquals(3, boxes.size)
-        assertEquals(boxes.minOf { it.x }, boxes[0].x)
-        assertEquals(0, boxes[0].y)
+        assertEquals(0, boxes[0].x)
+        assertTrue(boxes[0].y < 0)
+        val below = state.graph.nodes.filter { "below" in classes(it.classes) }.map { it.data.id }
+        assertEquals(listOf("p-6524951", "p-6541336"), below)
         assertEquals(node(state, "p-6508566").at, node(state, "t-6508566-1").at)
         assertEquals(null, node(state, "p-1").at)
         val cycle = state.cycles.single()
@@ -93,7 +96,7 @@ class ViewModelTest {
             listOf("Process", "audio-srv 6508566"),
             listOf("Thread", "1 \"rx-0\""),
             listOf("State", "REPLY"),
-            listOf("Blocked", "config-srv(6524951) 2s-1-1s"),
+            listOf("Blocked (pidin)", "config-srv(6524951) 2s-1-1s"),
             listOf("Waits for", "config-srv 6524951, channel 1 (SendQ 0, ReceiveQ 0, ReplyQ 1)"),
             listOf("Result", "in a confirmed cycle"),
         )
@@ -105,7 +108,7 @@ class ViewModelTest {
             listOf("Threads", "1"),
             listOf("Thread list", "complete"),
             listOf("Channel 1", "flags 0000004a, SendQ 1, ReceiveQ 0, ReplyQ 1, PulseQ 0"),
-            listOf("Thread 1", "\"rx-0\", REPLY, config-srv(6524951) 2s-1-1s"),
+            listOf("Thread 1", "\"rx-0\", REPLY, Blocked (pidin): config-srv(6524951) 2s-1-1s"),
         )
         assertEquals(process, node(state, "p-6508566").data.detail)
         val victim = listOf(
@@ -115,7 +118,7 @@ class ViewModelTest {
             listOf("Channel", "1"),
             listOf("Queues", "SendQ 1, ReceiveQ 0, ReplyQ 1"),
             listOf("Channel flags", "0000004a"),
-            listOf("Connection", "1s <audio-srv>:1"),
+            listOf("Connection (pidin fds)", "1s <audio-srv>:1"),
             listOf("Result", "blocked behind a cycle"),
         )
         assertEquals(victim, edge(state, "w-6541336-1-p-6508566").data.detail)
@@ -168,7 +171,8 @@ class ViewModelTest {
         val edges = mapOf("w-57351-1-p-49157" to "reply open", "w-798738-1-p-163853" to "reply open")
         assertEquals(edges, baseline.graph.edges.associate { it.data.id to it.classes })
         assertTrue(baseline.graph.nodes.none { "deadlock" in classes(it.classes) })
-        assertEquals("process", node(baseline, "p-163853").classes)
+        // The third of four boxes on the ring: bottom left.
+        assertEquals("process below", node(baseline, "p-163853").classes)
         val ioSock = baseline.graph.nodes.filter { it.data.parent == "p-163853" }
         assertEquals(40, ioSock.size)
         assertTrue(ioSock.all { "idle" in classes(it.classes) })
@@ -198,10 +202,15 @@ class ViewModelTest {
         val edges = mapOf(
             "w-6508566-1-p-6524951" to "reply unconfirmed",
             "w-6524951-1-p-6508566" to "send unconfirmed",
-            "w-6541336-1-p-6508566" to "reply unconfirmed",
+            "w-6541336-1-p-6508566" to "reply victim unconfirmed",
         )
         assertEquals(edges, first.graph.edges.associate { it.data.id to it.classes })
-        assertEquals("process unconfirmed", node(first, "p-6541336").classes)
+        // The client is blocked behind the cycle; its box holds no thread of the cycle.
+        assertEquals("thread victim unconfirmed", node(first, "t-6541336-1").classes)
+        assertEquals("process victim below", node(first, "p-6541336").classes)
+        for (id in listOf("t-6508566-1", "t-6524951-1")) assertEquals("thread unconfirmed", node(first, id).classes)
+        assertEquals("process unconfirmed", node(first, "p-6508566").classes)
+        assertEquals("process unconfirmed below", node(first, "p-6524951").classes)
         assertTrue(first.graph.nodes.none { "deadlock" in classes(it.classes) })
         assertEquals("Unconfirmed cycle 1, in 1 of 2 samples", first.cycles.single().title)
         assertFalse(first.cycles.single().confirmed)
@@ -210,6 +219,14 @@ class ViewModelTest {
         assertEquals("DEADLOCK: 1 cycle, confirmed in 2 samples", second.headline)
         assertEquals("Cycle 1, in 2 consecutive samples", second.cycles.single().title)
         assertEquals(2L, second.seq)
+        val confirmed = mapOf(
+            "w-6508566-1-p-6524951" to "reply deadlock",
+            "w-6524951-1-p-6508566" to "send deadlock",
+            "w-6541336-1-p-6508566" to "reply victim",
+        )
+        assertEquals(confirmed, second.graph.edges.associate { it.data.id to it.classes })
+        assertEquals("thread victim", node(second, "t-6541336-1").classes)
+        assertEquals("process victim below", node(second, "p-6541336").classes)
         // Other classes, the same nodes: the same keys and positions.
         assertEquals(first.graph.layout, second.graph.layout)
         assertEquals(first.graph.nodes.map { it.at to it.atAll }, second.graph.nodes.map { it.at to it.atAll })
@@ -515,10 +532,14 @@ class ViewModelTest {
             assertClasses(node.classes, what)
             // A position in the default view if and only if the node is in it.
             assertEquals("idle" !in classes(node.classes), node.at != null, "$what: at of ${node.data.id}")
+            // A title under its box only for a box under the centre.
+            if ("below" in classes(node.classes)) {
+                assertTrue(node.data.parent == null && (node.at?.y ?: 0) > 0, "$what: ${node.data.id}")
+            }
         }
         val keys = state.graph.layout
-        assertEquals(GraphLayout.key(active(state)), keys.active, "$what: key of the default view")
-        assertEquals(GraphLayout.key(ids), keys.all, "$what: key of every node")
+        assertEquals(GraphLayout.key(active(state), ring(state)), keys.active, "$what: key of the default view")
+        assertEquals(GraphLayout.key(ids, ring(state)), keys.all, "$what: key of every node")
         // In each view, the nodes without children in it are at different places.
         val shown = nodes.filter { it.at != null }
         for ((view, at) in listOf(shown to { n: NodeView -> n.at }, nodes to { n: NodeView -> n.atAll })) {
@@ -538,13 +559,14 @@ class ViewModelTest {
         for (cycle in state.cycles) assertTrue(cycle.members.all { it in byId }, what)
     }
 
-    // The kind first, then at most one mark, then the others, in a fixed order.
+    // The kind first, then at most one mark, or victim and unconfirmed, then the others, in a fixed order.
     private fun assertClasses(classes: String, what: String) {
         val list = classes(classes)
         assertTrue(list.first() in KINDS, "$what: $classes")
         val order = list.drop(1).map { ORDER.indexOf(it) }
         assertTrue(order.all { it >= 0 } && order == order.sorted() && order.distinct() == order, "$what: $classes")
-        assertTrue(list.count { it in MARKS } <= 1, "$what: $classes")
+        val marks = list.filter { it in MARKS }
+        assertTrue(marks.size <= 1 || marks == listOf("victim", "unconfirmed"), "$what: $classes")
     }
 
     @Test
@@ -558,11 +580,12 @@ class ViewModelTest {
         val more = raw.copy(fds = RawSource.Text(fds.substring(0, at) + extra + fds.substring(at)))
         val detail = edge(Views(1).add(SnapshotBuilder.build(more)), "w-6541336-1-p-6508566").data.detail
         val connections = (listOf(1) + (23..29)).map { "${it}s <audio-srv>:1" } + "and 4 more"
-        assertEquals(connections.map { listOf("Connection", it) }, detail.filter { it[0] == "Connection" })
+        val rows = connections.map { listOf("Connection (pidin fds)", it) }
+        assertEquals(rows, detail.filter { it[0] == ViewDetail.CONNECTION })
         assertEquals(listOf("Channel flags", "0000004a"), detail[5])
         // The edges of the scenario as they were.
         val before = edge(Views(1).add(capture("msg-deadlock")), "w-6541336-1-p-6508566").data.detail
-        assertEquals(before.filter { it[0] != "Connection" }, detail.filter { it[0] != "Connection" })
+        assertEquals(before.filter { it[0] != ViewDetail.CONNECTION }, detail.filter { it[0] != ViewDetail.CONNECTION })
     }
 
     // A line of pidin fds for a side-channel connection of [fd] to [server].
@@ -571,6 +594,12 @@ class ViewModelTest {
 
     private fun active(state: ViewState): List<String> =
         state.graph.nodes.filter { "idle" !in classes(it.classes) }.map { it.data.id }
+
+    // The boxes of the default view, if they go on a ring: in the view of every process too.
+    private fun ring(state: ViewState): List<String> {
+        val boxes = state.graph.nodes.filter { it.data.parent == null && "idle" !in classes(it.classes) }
+        return if (boxes.size <= GraphLayout.MAX_RING) boxes.map { it.data.id } else emptyList()
+    }
 
     private fun node(state: ViewState, id: String): NodeView = state.graph.nodes.single { it.data.id == id }
 
@@ -636,7 +665,7 @@ class ViewModelTest {
         val ID = Regex("[A-Za-z0-9-]+")
         val KINDS = setOf("process", "thread", "send", "reply", "mutex", "join")
         val MARKS = setOf("deadlock", "victim", "unconfirmed", "open")
-        val ORDER = listOf("deadlock", "victim", "unconfirmed", "open", "soft", "partial", "idle")
+        val ORDER = listOf("deadlock", "victim", "unconfirmed", "open", "soft", "partial", "below", "idle")
         val SCENARIOS = mapOf(
             "ok-idle" to 0,
             "baseline-idle" to 0,

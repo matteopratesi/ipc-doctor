@@ -6,7 +6,17 @@
   const STATE_URL = '/api/state';
   const EVENTS_URL = '/events';
   const POLL_MS = 1000;
+  // While the page polls, it tries the stream again after this many polls in a row that succeed:
+  // a page left out of the stream gets it back once a place is free.
+  const STREAM_RETRY_POLLS = 30;
   const FIT_PADDING = 32;
+  // A fit zooms in no further: with a few nodes the titles would be too large.
+  const FIT_MAX_ZOOM = 1.25;
+  // An automatic fit zooms out no further: with many nodes the labels would be too small to read.
+  const FIT_MIN_ZOOM = 0.8;
+  // What an automatic fit that leaves part of the graph out of view centres: the cycles and the
+  // threads behind them.
+  const FOCUS = '.deadlock, .unconfirmed, .victim';
   const TITLE = 'IPC Doctor';
   const NOTE_SEPARATOR = ' \u00b7 ';
 
@@ -19,6 +29,7 @@
     all: document.getElementById('all'),
     fit: document.getElementById('fit'),
     cycles: document.getElementById('cycles'),
+    cyclesStale: document.getElementById('cycles-stale'),
     cycleList: document.getElementById('cycle-list'),
     selection: document.getElementById('selection'),
     selectionHint: document.getElementById('selection-hint'),
@@ -26,12 +37,15 @@
     warningList: document.getElementById('warning-list'),
     sendHierarchy: document.getElementById('send-hierarchy')
   };
+  // The hint of index.html, for no element selected or one.
+  const SELECTION_HINT = page.selectionHint.textContent;
 
   // The last state and its text, the view and layout key of the positions drawn, the element
   // whose rows the panel shows, and the text of the rows, cycles and warnings shown.
   const shown = {
     state: null,
     text: null,
+    graph: null,
     key: null,
     connected: true,
     selected: null,
@@ -45,6 +59,8 @@
   // Whether the view is as the last fit left it, automatic, by the Fit button or on a cycle: a
   // zoom or a pan by the user ends it, and only while it lasts does a resize fit the view again.
   let fitted = true;
+  // The fit that a resize repeats: the automatic one, or that of the Fit button.
+  let refit = autoFit;
 
   function colour(name) {
     return getComputedStyle(document.documentElement).getPropertyValue('--' + name).trim();
@@ -87,7 +103,9 @@
       }),
       rule('node.idle', { color: colour('muted'), 'border-color': colour('line') }),
       rule('node.thread.soft', { 'border-style': 'dotted', 'border-width': 2 }),
-      rule('node.process.partial', { 'border-style': 'dashed' })
+      rule('node.process.partial', { 'border-style': 'dashed' }),
+      // A box in the lower half of the ring: its title goes under it, away from the arrows.
+      rule('node.process.below', { 'text-valign': 'bottom', 'text-margin-y': 4 })
     ].concat(markStyle());
   }
 
@@ -103,6 +121,12 @@
         'border-color': colour('pending'),
         'border-width': 2,
         'background-color': colour('pending-fill')
+      }),
+      // Behind a cycle not confirmed yet: as behind a confirmed one, in amber.
+      rule('node.thread.victim.unconfirmed', {
+        'border-style': 'dashed',
+        'border-width': 1,
+        'background-color': colour('thread')
       }),
       rule('node.thread.deadlock', {
         'border-color': colour('deadlock'),
@@ -161,6 +185,7 @@
         rule('edge.victim', { width: 1.5, 'line-style': 'dashed' }),
         tinted('edge.unconfirmed', 'pending'),
         rule('edge.unconfirmed', { width: 3 }),
+        rule('edge.victim.unconfirmed', { width: 1.5, 'line-style': 'dashed' }),
         tinted('edge.deadlock', 'deadlock'),
         rule('edge.deadlock', { width: 5 })
       ]
@@ -176,12 +201,19 @@
     return !hasClass(element, 'idle');
   }
 
+  // The graph and the cycles of a sample older than the strip: faded, and the cycles say so.
+  function fade(stale) {
+    page.graph.classList.toggle('dim', stale);
+    page.cycles.classList.toggle('dim', stale);
+    page.cyclesStale.hidden = !stale;
+  }
+
   function showStrip(state) {
     page.strip.className = 'strip ' + state.status.toLowerCase();
     page.headline.textContent = state.headline;
     page.notes.textContent = state.notes.join(NOTE_SEPARATOR);
     document.title = state.status + ' - ' + TITLE;
-    page.graph.classList.toggle('dim', state.stale);
+    fade(state.stale);
   }
 
   function showDisconnected() {
@@ -189,7 +221,7 @@
     page.strip.className = 'strip disconnected';
     page.headline.textContent = 'Disconnected';
     document.title = 'Disconnected - ' + TITLE;
-    page.graph.classList.add('dim');
+    fade(true);
   }
 
   // Adds an element, or updates the label, the detail and the classes of the one with its id.
@@ -221,14 +253,68 @@
     });
   }
 
-  function fit() {
-    cy.fit(undefined, FIT_PADDING);
+  // Fits [elements] with the padding, then keeps the zoom between [floor] and FIT_MAX_ZOOM. True
+  // when the floor holds: then part of the elements is out of view.
+  function fitTo(elements, floor) {
     fitted = true;
+    if (elements.empty()) {
+      return false;
+    }
+    cy.fit(elements, FIT_PADDING);
+    const zoom = cy.zoom();
+    const limit = Math.min(Math.max(zoom, floor), FIT_MAX_ZOOM);
+    if (limit !== zoom) {
+      cy.zoom(limit);
+      cy.center(elements);
+    }
+    return limit > zoom;
   }
 
-  // The nodes move, and the view fits them, only when the view or its layout key changes.
+  // When the nodes drawn change, and at a resize after that: the whole graph, unless its labels
+  // would be too small to read. Then the whole graph still, centred, if it fits in the view without
+  // the padding; else FOCUS, or else what is not idle, or else the whole graph.
+  function autoFit() {
+    refit = autoFit;
+    const all = cy.elements();
+    if (fitTo(all, FIT_MIN_ZOOM) && !fits(all)) {
+      showPart([cy.elements(FOCUS), all.not('.idle'), all].find((elements) => elements.nonempty()));
+    }
+  }
+
+  // Whether [elements] fit in the view at its zoom, without the padding.
+  function fits(elements) {
+    const box = elements.boundingBox();
+    const zoom = cy.zoom();
+    return box.w * zoom <= cy.width() && box.h * zoom <= cy.height();
+  }
+
+  // Centres [elements], or brings their top left corner to the margin if they do not fit in the
+  // view.
+  function showPart(elements) {
+    if (fits(elements)) {
+      cy.center(elements);
+    } else {
+      const box = elements.boundingBox();
+      const zoom = cy.zoom();
+      cy.pan({ x: FIT_PADDING - box.x1 * zoom, y: FIT_PADDING - box.y1 * zoom });
+    }
+  }
+
+  // The Fit button: the whole graph, however small.
+  function fitAll() {
+    refit = fitAll;
+    fitTo(cy.elements(), 0);
+  }
+
+  // The nodes move, and the view fits them, only when the view or its layout key changes. The
+  // state changes at every sample, for its number: the graph, often not, and then nothing is done.
   function drawGraph(graph) {
     const all = page.all.checked;
+    const text = (all ? 'all ' : 'active ') + JSON.stringify(graph);
+    if (text === shown.graph) {
+      return;
+    }
+    shown.graph = text;
     const nodes = all ? graph.nodes : graph.nodes.filter(inView);
     const edges = all ? graph.edges : graph.edges.filter(inView);
     const key = all ? 'all ' + graph.layout.all : 'active ' + graph.layout.active;
@@ -241,7 +327,7 @@
     });
     shown.key = key;
     if (moved) {
-      fit();
+      autoFit();
     }
     // Before the first sample there is no graph at all.
     page.empty.hidden = all || nodes.length > 0 || graph.nodes.length === 0;
@@ -264,7 +350,8 @@
     return items;
   }
 
-  // Selects the threads of a cycle and brings them into view.
+  // Selects the threads of a cycle and brings them into view, with their boxes and their arrows:
+  // the bounding box of a box takes in its title.
   function showMembers(members) {
     const ids = new Set(members);
     const threads = cy.nodes().filter((node) => ids.has(node.id()));
@@ -272,8 +359,8 @@
     threads.select();
     showSelection(null);
     if (threads.nonempty()) {
-      cy.fit(threads, FIT_PADDING);
-      fitted = true;
+      fitTo(threads.union(threads.parent()).union(threads.outgoers('edge')), 0);
+      refit = autoFit;
     }
   }
 
@@ -343,6 +430,18 @@
       });
       page.selectionHint.hidden = rows.length > 0;
     }
+    showHint();
+  }
+
+  // While no rows are shown, the hint says how many threads are selected, if more than one: a
+  // click on the title of a cycle selects its threads.
+  function showHint() {
+    const count = cy.nodes('.thread:selected').length;
+    const many = count + ' threads selected. Click one for its details.';
+    const text = count > 1 ? many : SELECTION_HINT;
+    if (page.selectionHint.textContent !== text) {
+      page.selectionHint.textContent = text;
+    }
   }
 
   function showWarnings(warnings) {
@@ -379,22 +478,23 @@
     return response.text();
   }
 
-  // Polling, once the stream is closed for good. A poll that fails, then one that succeeds: the
-  // server is back, and the stream opens again.
-  function poll(failed) {
+  // Polling, once the stream is closed for good, [done] polls in a row after the stream closed or
+  // the last failure. A poll that fails, then one that succeeds: the server is back, and the stream
+  // opens again. So it does after STREAM_RETRY_POLLS polls that succeed.
+  function poll(failed, done) {
     fetch(STATE_URL, { cache: 'no-store' })
       .then(readText)
       .then((text) => {
         receive(text);
-        if (failed) {
+        if (failed || done + 1 >= STREAM_RETRY_POLLS) {
           listen();
         } else {
-          window.setTimeout(() => poll(false), POLL_MS);
+          window.setTimeout(() => poll(false, done + 1), POLL_MS);
         }
       })
       .catch(() => {
         showDisconnected();
-        window.setTimeout(() => poll(true), POLL_MS);
+        window.setTimeout(() => poll(true, 0), POLL_MS);
       });
   }
 
@@ -405,7 +505,7 @@
     events.addEventListener('state', (event) => receive(event.data));
     events.addEventListener('error', () => {
       if (events.readyState === EventSource.CLOSED) {
-        poll(false);
+        poll(false, 0);
       } else {
         showDisconnected();
       }
@@ -429,22 +529,24 @@
         showSelection(null);
       }
     });
+    // A tap on the background unselects after the tap event: the count follows the selection.
+    cy.on('select unselect', 'node', showHint);
     // Zoom and pan by the user, with the wheel, a pinch or a drag; the fits of the page emit none.
     cy.on('scrollzoom pinchzoom dragpan', () => {
       fitted = false;
     });
-    page.fit.addEventListener('click', fit);
+    page.fit.addEventListener('click', fitAll);
     page.all.addEventListener('change', () => {
       if (shown.state !== null) {
         drawGraph(shown.state.graph);
         showSelection(shown.selected);
       }
     });
-    // After a fit on a cycle too, the whole graph: what the resize leaves out of view comes back.
+    // After a fit on a cycle, the automatic fit: what the resize leaves out of view comes back.
     window.addEventListener('resize', () => {
       cy.resize();
       if (fitted) {
-        fit();
+        refit();
       }
     });
     listen();

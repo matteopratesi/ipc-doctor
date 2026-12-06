@@ -180,6 +180,10 @@ main {
   border-top: 2px dashed var(--deadlock);
 }
 
+.swatch.edge-victim-unconfirmed {
+  border-top: 2px dashed var(--pending);
+}
+
 .swatch.edge-open {
   border-top: 2px dashed var(--open);
 }
@@ -222,6 +226,15 @@ main {
 
 .part summary {
   cursor: pointer;
+}
+
+/* The cycles of a sample older than the strip: faded, but readable. */
+.cycles.dim {
+  opacity: 0.6;
+}
+
+.cycles .hint {
+  margin-bottom: 6px;
 }
 
 .cycle {
@@ -280,9 +293,10 @@ main {
   display: none;
 }
 
+/* A long label wraps in a narrow panel and leaves room for the value. */
 .rows {
   display: grid;
-  grid-template-columns: max-content 1fr;
+  grid-template-columns: fit-content(45%) 1fr;
   gap: 2px 10px;
   margin: 0;
   font-size: 13px;
