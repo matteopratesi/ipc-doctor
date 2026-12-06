@@ -219,7 +219,7 @@ class CheckToolTest {
         val TESTDATA: String = System.getProperty("ipcd.testdata", "testdata/pidin")
         val SCENARIOS = listOf(
             "baseline-idle", "ok-idle", "slow-chain", "msg-deadlock", "mutex-deadlock", "mixed-deadlock",
-            "mutex-deadlock-long-pid",
+            "mutex-deadlock-long-pid", "msg-deadlock-long-pid", "mixed-deadlock-long-pid",
         )
         const val TEXT_OK = "OK: no deadlock in 1 sample\nBlocking waits: none"
 

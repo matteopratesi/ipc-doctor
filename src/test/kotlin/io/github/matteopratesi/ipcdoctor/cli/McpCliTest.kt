@@ -397,7 +397,7 @@ class McpCliTest {
         val EMPTY = ByteArray(0)
         val SCENARIOS = listOf(
             "baseline-idle", "ok-idle", "slow-chain", "msg-deadlock", "mutex-deadlock", "mixed-deadlock",
-            "mutex-deadlock-long-pid",
+            "mutex-deadlock-long-pid", "msg-deadlock-long-pid", "mixed-deadlock-long-pid",
         )
         const val NO_SSH = "/nonexistent/x"
         const val MARK = "MARK7f3a"
