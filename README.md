@@ -100,6 +100,8 @@ build/install/ipcdoctor/bin/ipcdoctor watch --ssh-command "$IPCD_SSH"
 
 The programs and the scenarios are described in [`demo/README.md`](demo/README.md).
 
+A codelab finds the same deadlock by hand, with `pidin` only, then with the tool: [Find a message-passing deadlock on QNX OS 8.0](docs/codelab/index.md).
+
 ## Where QNX OS 8.0 is used
 
 | Where | QNX OS 8.0 API or utility | Role |
@@ -385,7 +387,7 @@ Exit status of the scripts: 0 success, 1 failure, 2 usage error or invalid varia
 | `scripts/` | Host scripts: build, deploy, scenarios, capture, reduction, repository check |
 | `scripts/demo.sh` | The demo sequence, one step at each Enter |
 | `testdata/pidin/` | Reduced `pidin` output for each scenario, with the expected verdict in `EXPECTED.md` |
-| `docs/` | `MODEL.md`: the wait-for model and its limits |
+| `docs/` | `MODEL.md`: the wait-for model and its limits. `codelab/index.md`: a codelab on finding a message-passing deadlock with `pidin`, then with the tool |
 | `src/main/kotlin/` | Host tool: `pidin` parser, snapshot model, wait-for graph, collection over SSH, command line, page server and view state |
 | `src/main/resources/web/` | The page of `watch`: `index.html`, `style.css`, `app.js`; in `vendor/`, Cytoscape.js 3.35.0 and its license |
 | `src/test/kotlin/` | Tests of the host tool |
