@@ -180,7 +180,9 @@ class WatchCliTest {
         val result = watch("--help")
         assertEquals(0, result.status)
         assertEquals("", result.err)
-        for (text in listOf("--http-port=<n>", "-p <port>", "--replay=<dir>", "--loop", "--confirm-after=<n>")) {
+        val texts = listOf("--http-port=<n>", "-p <port>", "--replay=<dir>", "--loop", "--confirm-after=<n>") +
+            "Seconds allowed for one sample, 5 to 600. Default 30"
+        for (text in texts) {
             assertTrue(text in result.out, text)
         }
     }

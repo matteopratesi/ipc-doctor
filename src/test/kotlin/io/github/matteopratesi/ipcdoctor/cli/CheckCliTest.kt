@@ -85,6 +85,8 @@ class CheckCliTest {
         // As the help used to show them: "=" would be part of the value.
         assertFalse(Regex("""-[pio]=""").containsMatchIn(help.out), help.out)
         assertTrue("  --from=<dir> " in help.out, help.out)
+        assertTrue("  --timeout=<n> " in help.out, help.out)
+        assertTrue("Seconds allowed for one sample, 5 to 600. Default 30" in help.out, help.out)
     }
 
     @Test
