@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.github.matteopratesi.ipcdoctor.collect
 
+import java.nio.file.Files
+import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -24,6 +26,17 @@ class RemoteScriptTest {
         // Over 28, the default, a value with an 8-digit pid is followed by a space. Up to 80, pidin
         // pads the lines to the header.
         assertTrue(RemoteScript.BLOCKED_WIDTH in 29..80, "${RemoteScript.BLOCKED_WIDTH}")
+    }
+
+    @Test
+    fun captureScriptAsksForTheSameThreads() {
+        // scripts/capture.sh saves threads-v.txt with the command of the tool: the two change together.
+        val saved = Files.readAllLines(CAPTURE_SCRIPT).single { it.startsWith(CAPTURE_THREADS) }
+            .removePrefix(CAPTURE_THREADS).removeSurrounding("'")
+        val start = "echo \"\$m B threads\" || exit 1; timeout ${RemoteScript.remoteTimeout(30)} "
+        val run = RemoteScript.build(NONCE, 30, fds = true).substringAfter(start, "").substringBefore("; r=", "")
+        assertTrue("%${RemoteScript.BLOCKED_WIDTH}B" in run, run)
+        assertEquals(run, saved)
     }
 
     @Test
@@ -61,5 +74,7 @@ class RemoteScriptTest {
 
     private companion object {
         const val NONCE = "0123456789abcdef0123456789abcdef"
+        const val CAPTURE_THREADS = "capture threads-v.txt "
+        val CAPTURE_SCRIPT: Path = Path.of(System.getProperty("ipcd.captureScript", "scripts/capture.sh"))
     }
 }
