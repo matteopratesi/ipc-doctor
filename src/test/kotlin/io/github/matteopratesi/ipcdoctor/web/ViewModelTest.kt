@@ -674,6 +674,8 @@ class ViewModelTest {
             "mutex-deadlock" to 1,
             "mixed-deadlock" to 1,
             "mutex-deadlock-long-pid" to 1,
+            "msg-deadlock-long-pid" to 1,
+            "mixed-deadlock-long-pid" to 1,
         )
 
         // Cases of DeadlockAnalyzerTest: open waits of each kind, cycles through processes, mutexes

@@ -6,6 +6,7 @@ import io.github.matteopratesi.ipcdoctor.model.SourceStatus
 import io.github.matteopratesi.ipcdoctor.model.ThreadInfo
 import io.github.matteopratesi.ipcdoctor.model.Wait
 import io.github.matteopratesi.ipcdoctor.model.Wait.OnProcess.Kind.REPLY
+import io.github.matteopratesi.ipcdoctor.model.Wait.OnProcess.Kind.SEND
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -402,7 +403,182 @@ class ThreadsParserTest {
         assertEquals(parse(text(SAMPLE)), parse(text(SAMPLE).removeSuffix("\n")))
     }
 
-    private fun parse(text: String) = ThreadsParser.parse(text, "threads.txt")
+    @Test
+    fun verboseMutexLineIsWholeAtAnyLength() {
+        assertEquals(103, WIDE_MUTEX.length)
+        val parsed = parse(text(listOf(WIDE_HEADER, WIDE_PROCNTO, WIDE_MUTEX)), verbose = true)
+        assertEquals(SourceStatus.OK, parsed.status)
+        assertEquals(Wait.OnMutex("0x406e84d008", 22540310, 3, 0), parsed.thread(22540310, 1).wait)
+        assertEquals(emptyList(), parsed.warnings)
+        // A 9-digit pid moves the rest of the line by one character.
+        val nine = wide(103952406, 1, "audio-srv", "rx-0", "MUTEX", "(0x2a2f959008) self(103952406)-03 #0").trimEnd(' ')
+        assertEquals(105, nine.length)
+        val shifted = parse(text(listOf(WIDE_HEADER, nine)), verbose = true)
+        assertEquals(Wait.OnMutex("0x2a2f959008", 103952406, 3, 0), shifted.thread(103952406, 1).wait)
+        // 28 characters: as long as the header, without a space at its end.
+        val exact = line(1, 2, "procnto-smp-instr", "2", "MUTEX", "(0x560d0cb010) self(1)-03 #0")
+        assertEquals(HEADER.length, exact.length)
+        val filled = parse(text(listOf(HEADER, exact)), verbose = true)
+        assertEquals(Wait.OnMutex("0x560d0cb010", 1, 3, 0), filled.thread(1, 2).wait)
+        assertEquals(emptyList(), filled.warnings)
+        // Spaces after the count, not seen in a capture, leave the value whole.
+        val padded = wide(22540310, 1, "audio-srv", "rx-0", "MUTEX", "(0x406e84d008) self(22540310)-03 #0")
+        assertEquals(WIDE_HEADER.length, padded.length)
+        val spaces = parse(text(listOf(WIDE_HEADER, padded)), verbose = true)
+        assertEquals(Wait.OnMutex("0x406e84d008", 22540310, 3, 0), spaces.thread(22540310, 1).wait)
+        assertEquals(emptyList(), spaces.warnings)
+    }
+
+    @Test
+    fun verboseMutexValueWithoutItsCountMayBeCut() {
+        // pidin -v ends every MUTEX value with its count. A line cut in the middle of the file, as no pidin
+        // writes it, may end inside the tid: "-0" of "-03".
+        val narrow = line(22540310, 1, "audio-srv", "rx-0", "MUTEX", "(0x406e84d008) self(22540310)-03 #0")
+        val cases = listOf(
+            Triple(WIDE_HEADER, WIDE_MUTEX.dropLast(4), "(0x406e84d008) self(22540310)-0"),
+            Triple(WIDE_HEADER, WIDE_MUTEX.dropLast(1), "(0x406e84d008) self(22540310)-03 #"),
+            // Longer than the header with Blocked 28 wide.
+            Triple(HEADER, narrow.dropLast(4), "(0x406e84d008) self(22540310)-0"),
+        )
+        for ((header, cut, blocked) in cases) {
+            val parsed = parse(text(listOf(header, cut, PROCNTO)), verbose = true)
+            assertEquals(SourceStatus.OK, parsed.status, cut)
+            assertEquals(Wait.OnMutex("0x406e84d008"), parsed.thread(22540310, 1).wait, cut)
+            assertEquals(listOf("threads-v.txt:2: MUTEX owner pid may be cut: '$blocked'"), parsed.warnings, cut)
+        }
+    }
+
+    @Test
+    fun shortMutexLineWithoutVerboseMayBeCut() {
+        // pidin -F without -v pads a MUTEX value to the column, so a shorter line lost its end.
+        val parsed = parse(text(listOf(WIDE_HEADER, WIDE_MUTEX, WIDE_PROCNTO)))
+        assertEquals(Wait.OnMutex("0x406e84d008"), parsed.thread(22540310, 1).wait)
+        assertEquals(
+            listOf("threads.txt:2: MUTEX owner pid may be cut: '(0x406e84d008) self(22540310)-03 #0'"),
+            parsed.warnings,
+        )
+        val padded = wide(22540310, 1, "audio-srv", "rx-0", "MUTEX", "(0x406e84d008) 22540310-03 #0")
+        assertEquals(WIDE_HEADER.length, padded.length)
+        val whole = parse(text(listOf(WIDE_HEADER, padded)))
+        assertEquals(Wait.OnMutex("0x406e84d008", 22540310, 3, 0), whole.thread(22540310, 1).wait)
+        assertEquals(emptyList(), whole.warnings)
+    }
+
+    @Test
+    fun verboseMutexLineWithoutALineEndMayBeCut() {
+        val parsed = parse(text(listOf(WIDE_HEADER, WIDE_PROCNTO, WIDE_MUTEX)).removeSuffix("\n"), verbose = true)
+        assertEquals(SourceStatus.OK, parsed.status)
+        assertEquals(Wait.OnMutex("0x406e84d008"), parsed.thread(22540310, 1).wait)
+        assertEquals(
+            listOf("threads-v.txt:3: MUTEX owner pid may be cut: '(0x406e84d008) self(22540310)-03 #0'"),
+            parsed.warnings,
+        )
+    }
+
+    @Test
+    fun verboseValueThatFillsTheColumnMayBeCut() {
+        // pidin -v cuts SEND and REPLY values to the column, 28 by default: with an 8-digit pid the value
+        // fills it, and a value that fills it may have lost its end.
+        val lines = listOf(
+            HEADER,
+            line(6508566, 1, "audio-srv", "rx-0", "REPLY", "config-srv(6524951) 2s-1-1s"),
+            line(14635029, 1, "audio-srv", "rx-0", "REPLY", "config-srv(14659606) 2s-1-1s"),
+            line(15429653, 2, "audio-srv", "rx-1", "REPLY", "config-server-long-name(1544"),
+        )
+        assertEquals(listOf(95, 96, 96), lines.drop(1).map { it.trimEnd(' ').length })
+        val parsed = parse(text(lines), verbose = true)
+        assertEquals(SourceStatus.OK, parsed.status)
+        assertEquals(replyToConfig(6524951), parsed.thread(6508566, 1).wait)
+        assertEquals(null, parsed.thread(14635029, 1).wait)
+        assertEquals(null, parsed.thread(15429653, 2).wait)
+        assertEquals(
+            listOf(
+                "threads-v.txt:3: REPLY value may be cut: 'config-srv(14659606) 2s-1-1s'",
+                "threads-v.txt:4: REPLY value may be cut: 'config-server-long-name(1544'",
+            ),
+            parsed.warnings,
+        )
+    }
+
+    @Test
+    fun verboseValuesInAWideColumn() {
+        // 60 characters: with an 8-digit pid a name of up to 41 characters fits.
+        val name = "config-server-" + "0123456789".repeat(3)
+        val lines = listOf(
+            WIDE_HEADER,
+            wide(6508566, 1, "audio-srv", "rx-0", "REPLY", "config-srv(6524951) 2s-1-1s"),
+            wide(14635029, 1, "audio-srv", "rx-0", "REPLY", "config-srv(14659606) 2s-1-1s"),
+            wide(14659606, 1, "config-srv", "rx-0", "SEND", "audio-srv(14635029) 1s-1-1s"),
+            wide(14684183, 1, "demo-client", "main", "REPLY", "config-srv(146596061) 2s-1-1s"),
+            wide(15429653, 1, "audio-srv", "rx-0", "REPLY", "${name.take(41)}(15446038) 2s-1-1s"),
+            wide(15429653, 2, "audio-srv", "rx-1", "REPLY", "${name.take(42)}(15446038) 2s-1-1s"),
+            // A 9-digit pid moves the rest of the line by one character.
+            wide(103260182, 1, "audio-srv", "rx-0", "REPLY", "config-srv(103284759) 2s-1-1s"),
+        )
+        assertEquals(List(6) { WIDE_HEADER.length } + (WIDE_HEADER.length + 1), lines.drop(1).map { it.length })
+        val parsed = parse(text(lines), verbose = true)
+        assertEquals(SourceStatus.OK, parsed.status)
+        assertEquals(replyToConfig(6524951), parsed.thread(6508566, 1).wait)
+        assertEquals(replyToConfig(14659606), parsed.thread(14635029, 1).wait)
+        assertEquals(
+            Wait.OnProcess(SEND, 14635029, "audio-srv", ConnId(1, true), 1, ConnId(1, true)),
+            parsed.thread(14659606, 1).wait,
+        )
+        assertEquals(replyToConfig(146596061), parsed.thread(14684183, 1).wait)
+        assertEquals(
+            Wait.OnProcess(REPLY, 15446038, name.take(41), ConnId(2, true), 1, ConnId(1, true)),
+            parsed.thread(15429653, 1).wait,
+        )
+        // 60 characters fill the column.
+        assertEquals(null, parsed.thread(15429653, 2).wait)
+        assertEquals(replyToConfig(103284759), parsed.thread(103260182, 1).wait)
+        assertEquals(
+            listOf("threads-v.txt:7: REPLY value may be cut: '${name.take(42)}(15446038) 2s-1-1s'"),
+            parsed.warnings,
+        )
+    }
+
+    @Test
+    fun sendOrReplyLinesLongerThanTheHeader() {
+        // With %100B the header stops at 155 characters, and the lines with a value go on past it. A space
+        // after a value shows that pidin did not cut it; a value that fills the column may be cut.
+        fun row(vararg fields: Any) = columns(WIDTHS.dropLast(1) + 100, fields)
+        // 102 characters, of which pidin keeps 100.
+        val cut = ("config-server-" + "0123456789".repeat(7) + "(20893719) 2s-1-1s").take(100)
+        val lines = listOf(
+            row("pid", "tid", "name", "thread name", "STATE", "Blocked").take(155),
+            row(1, 1, "procnto-smp-instr", "1", "RECEIVE", "1").take(149),
+            row(20869142, 1, "audio-srv", "rx-0", "REPLY", "config-srv(20893719) 2s-1-1s"),
+            row(20893719, 1, "config-srv", "rx-0", "SEND", "audio-srv(20869142) 1s-1-1s"),
+            row(20918296, 1, "demo-client", "main", "REPLY", cut),
+        )
+        assertEquals(listOf(155, 149, 168, 168, 168), lines.map { it.length })
+        assertEquals(listOf(true, true, false), lines.drop(2).map { it.endsWith(' ') })
+        val parsed = parse(text(lines), verbose = true)
+        assertEquals(SourceStatus.OK, parsed.status)
+        assertEquals(Wait.OnChannel(1), parsed.thread(1, 1).wait)
+        assertEquals(replyToConfig(20893719), parsed.thread(20869142, 1).wait)
+        assertEquals(
+            Wait.OnProcess(SEND, 20869142, "audio-srv", ConnId(1, true), 1, ConnId(1, true)),
+            parsed.thread(20893719, 1).wait,
+        )
+        assertEquals(null, parsed.thread(20918296, 1).wait)
+        val excerpt = cut.take(PidinText.MAX_EXCERPT)
+        assertEquals(listOf("threads-v.txt:5: REPLY value may be cut: '$excerpt'"), parsed.warnings)
+        // A 9-digit pid makes the line one character longer than the header: it is not past it.
+        val nine = wide(103260182, 1, "audio-srv", "rx-0", "REPLY", "config-srv(103284759) 2s-1-1s")
+        assertEquals(WIDE_HEADER.length + 1, nine.length)
+        val shifted = parse(text(listOf(WIDE_HEADER, nine)), verbose = true)
+        assertEquals(replyToConfig(103284759), shifted.thread(103260182, 1).wait)
+        assertEquals(emptyList(), shifted.warnings)
+    }
+
+    // The source is named as in a capture directory.
+    private fun parse(text: String, verbose: Boolean = false) =
+        ThreadsParser.parse(text, if (verbose) "threads-v.txt" else "threads.txt", verbose)
+
+    // REPLY with -v, as audio-srv waits on config-srv in the captures.
+    private fun replyToConfig(pid: Int) = Wait.OnProcess(REPLY, pid, "config-srv", ConnId(2, true), 1, ConnId(1, true))
 
     private fun Parsed<ThreadList>.thread(pid: Int, tid: Int): ThreadInfo =
         value.processes.single { it.pid == pid }.threads.single { it.tid == tid }
@@ -415,8 +591,15 @@ class ThreadsParserTest {
     private companion object {
         // pidin pads the columns: pid and tid on the right, the others on the left, one space between them.
         val WIDTHS = listOf(8, 3, 18, 20, 14, 28)
+        val WIDE_WIDTHS = WIDTHS.dropLast(1) + 60
         val HEADER = line("pid", "tid", "name", "thread name", "STATE", "Blocked")
+        val WIDE_HEADER = wide("pid", "tid", "name", "thread name", "STATE", "Blocked")
         val PROCNTO = line(1, 1, "procnto-smp-instr", "1", "RECEIVE", "1")
+        val WIDE_PROCNTO = wide(1, 1, "procnto-smp-instr", "1", "RECEIVE", "1")
+
+        // pidin -v writes a MUTEX value whole and does not pad it: with Blocked 60 wide the line is short.
+        val WIDE_MUTEX = wide(22540310, 1, "audio-srv", "rx-0", "MUTEX", "(0x406e84d008) self(22540310)-03 #0")
+            .trimEnd(' ')
         val SAMPLE = listOf(
             HEADER,
             PROCNTO,
@@ -425,10 +608,16 @@ class ThreadsParserTest {
             line(7000086, 4, "mutex-demo", "4", "NANOSLEEP", ""),
         )
 
-        fun line(vararg fields: Any): String = fields.withIndex().joinToString(" ") { (i, field) ->
-            val text = field.toString()
-            if (i < 2) text.padStart(WIDTHS[i]) else text.padEnd(WIDTHS[i])
-        }
+        fun line(vararg fields: Any): String = columns(WIDTHS, fields)
+
+        // A line with Blocked 60 wide.
+        fun wide(vararg fields: Any): String = columns(WIDE_WIDTHS, fields)
+
+        fun columns(widths: List<Int>, fields: Array<out Any>): String =
+            fields.withIndex().joinToString(" ") { (i, field) ->
+                val text = field.toString()
+                if (i < 2) text.padStart(widths[i]) else text.padEnd(widths[i])
+            }
 
         fun text(lines: List<String>): String = lines.joinToString("\n", postfix = "\n")
 

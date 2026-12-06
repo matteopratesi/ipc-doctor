@@ -35,6 +35,8 @@ class CheckCliTest {
             "mutex-deadlock" to 1,
             "mixed-deadlock" to 1,
             "mutex-deadlock-long-pid" to 1,
+            "msg-deadlock-long-pid" to 1,
+            "mixed-deadlock-long-pid" to 1,
         )
         for ((scenario, status) in expected) {
             val text = ipcdoctor("check", "--from", "$TESTDATA/$scenario")
@@ -371,6 +373,23 @@ class CheckCliTest {
         assertEquals(0, three.status, three.err)
         assertTrue(three.out.startsWith("OK: no deadlock in 3 samples\n"), three.out)
         assertEquals(listOf(1000L, 0L, 0L), pauses)
+    }
+
+    @Test
+    fun liveTargetWithLongPids(@TempDir dir: Path) {
+        for (scenario in listOf("msg-deadlock-long-pid", "mixed-deadlock-long-pid")) {
+            val live = ipcdoctor("check", "--ssh-command", "${replay(dir, scenario)}", "--format", "json")
+            assertEquals(1, live.status, "$scenario: ${live.err}")
+            val report = report(live.out)
+            assertEquals(listOf(2), report.deadlocks.map { it.confirmedInSamples }, scenario)
+            assertEquals(true, report.threadsVerbose, scenario)
+            assertEquals(emptyList(), report.warnings, scenario)
+            // The report of the same capture read twice.
+            val capture = "$TESTDATA/$scenario"
+            assertEquals(ipcdoctor("check", "--from", capture, "--from", capture, "--format", "json"), live, scenario)
+        }
+        assertEquals(4, runs(dir))
+        assertEquals(listOf(1000L, 1000L), pauses)
     }
 
     @Test

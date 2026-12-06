@@ -28,15 +28,19 @@ DEFAULT_KEEP = ("procnto-smp-instr", "pidin") + DEMOS
 FILES = ("threads.txt", "threads-v.txt", "channels.txt", "fds.txt")
 CARRIED_OVER = ("EXPECTED.md",)
 
-THREADS_HEADER = (b"     pid tid name               thread name          STATE          Blocked"
-                  .ljust(96) + b"\n")
-# File: header, start of a process line up to the name column, and whether
-# lines starting with a tab follow a process line.
+THREADS_TITLES = b"     pid tid name               thread name          STATE          Blocked"
+# Blocked 28 characters wide, the default of pidin, or 60, as capture.sh asks
+# for threads-v.txt.
+THREADS_HEADER = THREADS_TITLES.ljust(96) + b"\n"
+WIDE_THREADS_HEADER = THREADS_TITLES.ljust(128) + b"\n"
+PID_TID = re.compile(rb" *\d+ +\d+ ")
+# File: accepted headers, start of a process line up to the name column, and
+# whether lines starting with a tab follow a process line.
 FORMATS = {
-    "threads.txt": (THREADS_HEADER, re.compile(rb" *\d+ +\d+ "), False),
-    "threads-v.txt": (THREADS_HEADER, re.compile(rb" *\d+ +\d+ "), False),
-    "channels.txt": (b"     pid tid name".ljust(82) + b"\n", re.compile(rb" *\d+ +\d+ "), True),
-    "fds.txt": (b"     pid name".ljust(38) + b"\n", re.compile(rb" *\d+ "), True),
+    "threads.txt": ((THREADS_HEADER,), PID_TID, False),
+    "threads-v.txt": ((THREADS_HEADER, WIDE_THREADS_HEADER), PID_TID, False),
+    "channels.txt": ((b"     pid tid name".ljust(82) + b"\n",), PID_TID, True),
+    "fds.txt": ((b"     pid name".ljust(38) + b"\n",), re.compile(rb" *\d+ "), True),
 }
 
 NOT_TEXT = re.compile(rb"[^\t\n\x20-\x7e]")
@@ -49,7 +53,7 @@ class Capture:
     """One pidin output file, checked: header line and process blocks."""
 
     def __init__(self, path):
-        header, start_re, detail_lines = FORMATS[path.name]
+        headers, start_re, detail_lines = FORMATS[path.name]
         data = path.read_bytes()
         bad = NOT_TEXT.search(data)
         if bad:
@@ -58,10 +62,10 @@ class Capture:
         if not data.endswith(b"\n"):
             raise ValueError(f"{path}: empty, or the last line has no newline")
         lines = [line + b"\n" for line in data[:-1].split(b"\n")]
-        if lines[0] != header:
+        if lines[0] not in headers:
             raise ValueError(f"{path}:1: unexpected header {lines[0]!r}")
 
-        self.header = header
+        header = self.header = lines[0]
         self.name_col = header.index(b"name")
         thread_name_col = header.find(b"thread name")
         self.name_end = thread_name_col if thread_name_col > 0 else None
