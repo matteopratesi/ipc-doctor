@@ -7,6 +7,8 @@
   const EVENTS_URL = '/events';
   const POLL_MS = 1000;
   const FIT_PADDING = 32;
+  // A fit zooms in no further: with a few nodes the titles would be too large.
+  const FIT_MAX_ZOOM = 1.25;
   const TITLE = 'IPC Doctor';
   const NOTE_SEPARATOR = ' \u00b7 ';
 
@@ -221,9 +223,20 @@
     });
   }
 
-  function fit() {
-    cy.fit(undefined, FIT_PADDING);
+  // Fits [elements] with the padding, then keeps the zoom between [floor] and FIT_MAX_ZOOM.
+  function fitTo(elements, floor) {
+    cy.fit(elements, FIT_PADDING);
+    const zoom = cy.zoom();
+    const limit = Math.min(Math.max(zoom, floor), FIT_MAX_ZOOM);
+    if (limit !== zoom) {
+      cy.zoom(limit);
+      cy.center(elements);
+    }
     fitted = true;
+  }
+
+  function fit() {
+    fitTo(cy.elements(), 0);
   }
 
   // The nodes move, and the view fits them, only when the view or its layout key changes.
@@ -272,8 +285,7 @@
     threads.select();
     showSelection(null);
     if (threads.nonempty()) {
-      cy.fit(threads, FIT_PADDING);
-      fitted = true;
+      fitTo(threads, 0);
     }
   }
 

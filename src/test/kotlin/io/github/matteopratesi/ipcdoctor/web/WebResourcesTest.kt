@@ -63,6 +63,12 @@ class WebResourcesTest {
         assertTrue(script.contains("'use strict';"))
     }
 
+    @Test
+    fun everyFitHasTheCap() {
+        // The only call is in fitTo, which keeps the zoom under FIT_MAX_ZOOM.
+        assertEquals(1, Regex("""\bcy\.fit\(""").findAll(text("web/app.js")).count())
+    }
+
     private fun bytes(name: String): ByteArray =
         checkNotNull(javaClass.classLoader.getResourceAsStream(name)) { name }.use { it.readAllBytes() }
 
