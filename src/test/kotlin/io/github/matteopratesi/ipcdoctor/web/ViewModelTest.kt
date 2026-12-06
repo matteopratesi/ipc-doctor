@@ -261,10 +261,13 @@ class ViewModelTest {
             // The other thread waits for a server that is running: resolver-live.
             snapshot(process(10, "a", send(1, 10), reply(2, 20)), process(20, "b", other(1, "RUNNING"))) to
                 "send open",
+            // The only thread of a process whose thread list is incomplete: rule 3 comes first.
+            snapshot(process(10, "a", send(1, 10, chid = 1)).copy(partial = true)) to "send open",
         )
         for ((snapshot, classes) in open) {
             val state = Views(1).add(snapshot)
-            assertEquals(classes, edge(state, "w-10-1-p-10").classes)
+            val wait = edge(state, "w-10-1-p-10")
+            assertEquals(listOf("t-10-1", "p-10", classes), listOf(wait.data.source, wait.data.target, wait.classes))
             assertInvariants(state, classes)
         }
     }
