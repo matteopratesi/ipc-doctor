@@ -206,10 +206,13 @@ class WatchServerTest {
 
     @Test
     fun loopbackOnly() {
+        // A value given to the JVM stays.
+        val given = System.getProperty(WatchServer.MAX_CONNECTIONS_PROPERTY)
         val server = start()
         assertEquals(InetSocketAddress(LOOPBACK, server.port), server.address)
         assertEquals("http://127.0.0.1:${server.port}/", server.url)
-        assertEquals("${WatchServer.MAX_CONNECTIONS}", System.getProperty(WatchServer.MAX_CONNECTIONS_PROPERTY))
+        val expected = given ?: "${WatchServer.MAX_CONNECTIONS}"
+        assertEquals(expected, System.getProperty(WatchServer.MAX_CONNECTIONS_PROPERTY))
     }
 
     private fun start(heartbeatMs: Long = EventStream.HEARTBEAT_MS): WatchServer {
