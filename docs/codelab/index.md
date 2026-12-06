@@ -488,3 +488,99 @@ Open the address in a browser. In another terminal, go to the repository, export
 ```
 
 With `ok-idle` the strip at the top of the page is green, `OK: no deadlock`. With `msg-deadlock` it turns amber, `Possible deadlock`, then red, `DEADLOCK`, once the cycle is in two samples in a row. The cycle has thick red arrows, demo-client a thin dashed red one. A click on the title of the cycle, in the panel, selects its threads. Ctrl-C in the first terminal stops `watch`.
+
+## 11. Fix the design
+
+The deadlock comes from one call: config-srv sends to audio-srv while audio-srv waits for config-srv. In `hires_rate()`, in [`demo/config-srv.c`](../../demo/config-srv.c):
+
+```c
+static int hires_rate(int *rate)
+...
+    if (MsgSend(audio_coid, &query, sizeof query, &caps, sizeof caps) == -1)
+```
+
+The rule that prevents it is the [send hierarchy](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.getting_started/topic/s1_msg_sendhierarchy.html): put the processes on levels and send only downwards. Here demo-client is above audio-srv, and audio-srv above config-srv. The kernel does not enforce the rule. To tell a process above it something, a process uses a call that does not block: a pulse with [`MsgSendPulse()`](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/m/msgsendpulse.html), or an event that the upper process gave it, with [`MsgDeliverEvent()`](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/m/msgdeliverevent.html).
+
+`--mode fixed`, the default of config-srv, answers hi-res requests from its own data and sends nothing. Start the servers with it and send the hi-res request again:
+
+```bash
+./scripts/scenario.sh ok-idle
+```
+
+```text
+     pid tid name               thread name          STATE          Blocked
+ 8613910   1 audio-srv          rx-0                 RECEIVE        1
+ 8638487   1 config-srv         rx-0                 RECEIVE        1
+```
+
+```sh
+# on the target
+/tmp/ipcd/demo-client play-hires
+```
+
+It prints `play-hires ok:` and the rate.
+
+## 12. Optional: a mutex in the chain
+
+A cycle can also go through a mutex. In `mixed-deadlock`, audio-srv runs three threads and holds a mutex while it waits for config-srv:
+
+```bash
+./scripts/scenario.sh mixed-deadlock
+```
+
+```text
+     pid tid name               thread name          STATE          Blocked
+ 9113622   1 audio-srv          rx-0                 MUTEX          (0x1f42a45008) 9113622-03 #0
+ 9113622   2 audio-srv          rx-1                 RECEIVE        1
+ 9113622   3 audio-srv          rx-2                 REPLY          9138199
+ 9138199   1 config-srv         rx-0                 REPLY          9113622
+ 9162776   1 demo-client        main                 REPLY          9113622
+```
+
+audio-srv has a thread in RECEIVE, so it looks free. But config-srv is in REPLY on audio-srv: `rx-0` received its query and waits in MUTEX. A MUTEX row gives the address of the mutex, then its owner as pid and tid: `9113622-03` is `rx-2`, the thread in REPLY on config-srv. The roles change from run to run. `check` follows the owner for you:
+
+```bash
+build/install/ipcdoctor/bin/ipcdoctor check --ssh-command "$IPCD_SSH"; echo "exit=$?"
+```
+
+```text
+DEADLOCK: 1 cycle
+
+Cycle 1, in 2 consecutive samples:
+  audio-srv 9113622 thread 1 "rx-0": MUTEX on mutex 0x1f42a45008 held by thread 3 "rx-2"
+  audio-srv 9113622 thread 3 "rx-2": REPLY on config-srv 9138199, channel 1 (SendQ 0, ReceiveQ 0, ReplyQ 1)
+  config-srv 9138199 thread 1 "rx-0": REPLY on audio-srv 9113622, channel 1 (SendQ 0, ReceiveQ 1, ReplyQ 2)
+Blocked behind it:
+  demo-client 9162776 thread 1 "main": REPLY on audio-srv 9113622, channel 1 (SendQ 0, ReceiveQ 1, ReplyQ 2)
+Why:
+  audio-srv thread 1 waits for mutex 0x1f42a45008, held by thread 3 (REPLY).
+  audio-srv thread 3 waits for a reply from config-srv. Threads of config-srv in SEND, REPLY, MUTEX or JOIN: thread 1 (REPLY).
+  config-srv thread 1 waits for a reply from audio-srv. Threads of audio-srv in SEND, REPLY, MUTEX or JOIN: thread 1 (MUTEX), thread 3 (REPLY). Threads of audio-srv in other states: thread 2 (RECEIVE).
+  Threads in other states are not followed and may still end a wait: see the limits in docs/MODEL.md.
+exit=1
+```
+
+The last line points to the limits of the model: the thread in RECEIVE is not followed. `mutex-deadlock` is the same fault without messages, two threads that lock two mutexes in opposite order: see [`demo/README.md`](../../demo/README.md).
+
+## 13. Clean up and next steps
+
+Stop the demo programs and check that none is left:
+
+```bash
+./scripts/scenario.sh stop
+./scripts/scenario.sh status
+```
+
+```text
+     pid tid name               thread name          STATE          Blocked
+```
+
+`stop` sends SIGTERM, then SIGKILL, to config-srv, audio-srv, demo-client and mutex-demo. A thread in REPLY on the demo servers stays blocked after a signal, even SIGKILL, until the server replies or exits: `name_attach()` creates their channels with `_NTO_CHF_UNBLOCK`. A thread in SEND ends. So in the deadlock demo-client and audio-srv stay until config-srv, the thread in SEND, is gone; then all three exit. If `stop` reports a process still running, restart the target. The programs stay in `/tmp/ipcd`.
+
+To go further:
+
+- [`docs/MODEL.md`](../MODEL.md): the rules that `check` follows, and its limits.
+- [`demo/README.md`](../../demo/README.md): the programs, their options and the scenarios.
+- [`testdata/pidin/README.md`](../../testdata/pidin/README.md): the formats of `pidin` on QNX OS 8.0.
+- [Channels and connections](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.sys_arch/topic/ipc_Channels.html) and [Robust implementations with Send/Receive/Reply](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.sys_arch/topic/ipc_Robust.html).
+- [`slay`](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/s/slay.html), which `scenario.sh` uses to stop the programs.
