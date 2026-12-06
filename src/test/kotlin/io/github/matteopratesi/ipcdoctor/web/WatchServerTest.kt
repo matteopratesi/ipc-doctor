@@ -13,6 +13,7 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.nio.file.Path
+import java.util.concurrent.TimeUnit
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -250,9 +251,26 @@ class WatchServerTest {
         socket.soTimeout = READ_TIMEOUT_MS
         socket.getOutputStream().write("${head}Connection: close\r\n\r\n".toByteArray(Charsets.ISO_8859_1))
         socket.getOutputStream().flush()
+        val deadline = Deadline()
         val bytes = ByteArrayOutputStream()
-        socket.getInputStream().copyTo(bytes)
+        val buffer = ByteArray(BUFFER_SIZE)
+        var read = socket.getInputStream().read(buffer)
+        while (read >= 0) {
+            deadline.checkNotPassed()
+            bytes.write(buffer, 0, read)
+            read = socket.getInputStream().read(buffer)
+        }
         Response.parse(bytes.toByteArray())
+    }
+
+    /**
+     * The end of a wait. The read timeout of a socket starts again with each byte: data that keeps
+     * coming, as heartbeats do, would renew it.
+     */
+    private class Deadline {
+        private val end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(WAIT_MS)
+
+        fun checkNotPassed() = check(System.nanoTime() - end < 0) { "no end of the wait within the limit" }
     }
 
     /**
@@ -263,6 +281,7 @@ class WatchServerTest {
         private val socket = Socket(LOOPBACK, port)
         private val input: BufferedInputStream
         private val text = StringBuilder()
+        private var deadline = Deadline()
         val response: Response
 
         init {
@@ -277,6 +296,8 @@ class WatchServerTest {
 
         /** The next event without its blank line, or a comment if [comments]; null at the end of the body. */
         fun next(comments: Boolean = false): String? {
+            // One limit for the whole wait, which line() checks: heartbeats do not renew it.
+            deadline = Deadline()
             while (true) {
                 val end = text.indexOf("\n\n")
                 if (end >= 0) {
@@ -303,6 +324,7 @@ class WatchServerTest {
             val bytes = ByteArrayOutputStream()
             var previous = -1
             while (true) {
+                deadline.checkNotPassed()
                 val next = input.read()
                 if (next < 0) return null
                 if (previous == '\r'.code && next == '\n'.code) break
@@ -344,6 +366,8 @@ class WatchServerTest {
         const val METHOD_NOT_ALLOWED = 405
         const val LONG_PATH = 8000
         const val READ_TIMEOUT_MS = 10_000
+        const val WAIT_MS = 10_000L
+        const val BUFFER_SIZE = 8192
         const val HEARTBEAT_MS = 20L
         const val MAX_ATTEMPTS = 500
         const val ATTEMPT_PAUSE_MS = 10L
