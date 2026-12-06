@@ -45,7 +45,7 @@ internal class TransportOptions : OptionGroup() {
     val timeout: Int? by option(
         "--timeout",
         metavar = "<n>",
-        help = "Seconds allowed for one sample. Default $DEFAULT_TIMEOUT",
+        help = "Seconds allowed for one sample, $MIN_TIMEOUT to $MAX_TIMEOUT. Default $DEFAULT_TIMEOUT",
     ).int().restrictTo(MIN_TIMEOUT, MAX_TIMEOUT)
 
     val noFds: Boolean by option("--no-fds", help = "Do not run pidin fds on the target").flag()

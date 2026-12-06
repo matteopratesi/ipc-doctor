@@ -3,3 +3,11 @@ Copyright 2026 Matteo Pratesi
 
 QNX is a trademark of BlackBerry Limited.
 This project is not affiliated with or endorsed by BlackBerry Limited.
+
+This product bundles Cytoscape.js 3.35.0
+(src/main/resources/web/vendor/cytoscape.min.js).
+Copyright (c) 2016-2026, The Cytoscape Consortium.
+MIT License: src/main/resources/web/vendor/cytoscape.LICENSE.
+Source: package/dist/cytoscape.min.js of
+https://registry.npmjs.org/cytoscape/-/cytoscape-3.35.0.tgz
+sha256 71fa9ebec21a7ca2c40cff6aacc30d1f6464e363662ad4b2c197e1adc770cd94

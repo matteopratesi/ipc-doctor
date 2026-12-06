@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IPC Doctor</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css" id="__________cytoscape_stylesheet">
+<script src="/vendor/cytoscape.min.js" defer></script>
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header id="strip" class="strip starting" role="status">
+<h1 id="headline">Waiting for the first sample</h1>
+<p id="notes" class="notes"></p>
+</header>
+<main>
+<section class="view" aria-label="Wait-for graph">
+<div class="toolbar">
+<label class="switch"><input type="checkbox" id="all"> All processes</label>
+<button type="button" id="fit">Fit</button>
+</div>
+<div class="graph-area">
+<div id="graph" class="graph"></div>
+<p id="empty" class="empty" hidden>No blocking waits. Turn on "All processes" to see every process.</p>
+</div>
+<ul class="legend" aria-label="Legend">
+<li><span class="swatch edge-deadlock"></span>In a confirmed cycle</li>
+<li><span class="swatch edge-unconfirmed"></span>In a cycle not confirmed yet</li>
+<li><span class="swatch edge-victim"></span>Blocked behind a cycle</li>
+<li><span class="swatch edge-open"></span>Open wait</li>
+<li><span class="swatch node-soft"></span>CONDVAR or SEM: not followed</li>
+<li><span class="swatch node-partial"></span>Thread list incomplete</li>
+</ul>
+</section>
+<aside class="panel" aria-label="Details">
+<section id="cycles" class="part" hidden>
+<h2>Cycles</h2>
+<div id="cycle-list"></div>
+</section>
+<section class="part">
+<h2>Selection</h2>
+<p id="selection-hint" class="hint">Click a process, a thread or a wait.</p>
+<dl id="selection" class="rows"></dl>
+</section>
+<details id="warnings" class="part">
+<summary id="warnings-title">Warnings (0)</summary>
+<ul id="warning-list" class="warnings"></ul>
+</details>
+</aside>
+</main>
+<template id="send-hierarchy">
+<a href="https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.getting_started/topic/s1_msg_sendhierarchy.html"
+  target="_blank" rel="noopener noreferrer">QNX documentation: the send hierarchy</a>
+</template>
+</body>
+</html>

@@ -85,6 +85,8 @@ class CheckCliTest {
         // As the help used to show them: "=" would be part of the value.
         assertFalse(Regex("""-[pio]=""").containsMatchIn(help.out), help.out)
         assertTrue("  --from=<dir> " in help.out, help.out)
+        assertTrue("  --timeout=<n> " in help.out, help.out)
+        assertTrue("Seconds allowed for one sample, 5 to 600. Default 30" in help.out, help.out)
     }
 
     @Test
@@ -147,6 +149,19 @@ class CheckCliTest {
             val error = Report(verdict = Verdict.ERROR, samples = 1, confirmAfter = 2, error = "$path: $reason")
             assertEquals(error, report(second.out))
         }
+    }
+
+    @Test
+    fun threadListThatCannotBeRead(@TempDir dir: Path) {
+        copy("mutex-deadlock", dir)
+        val threads = dir.resolve("threads-v.txt")
+        Files.writeString(threads, "garbage line\n")
+        val why = "cannot read the thread list: threads-v.txt:1: unexpected header: 'garbage line'"
+        assertEquals(Result(2, "", "ipcdoctor: $dir: $why\n"), ipcdoctor("check", "--from", "$dir"))
+        // The reason stays one line of printable text, cut.
+        Files.writeString(threads, "\u001b[2J\r" + "x".repeat(10_000) + "\n", Charsets.ISO_8859_1)
+        val header = "cannot read the thread list: threads-v.txt:1: unexpected header: '?[2J?${"x".repeat(75)}'"
+        assertEquals(Result(2, "", "ipcdoctor: $dir: $header\n"), ipcdoctor("check", "--from", "$dir"))
     }
 
     @Test

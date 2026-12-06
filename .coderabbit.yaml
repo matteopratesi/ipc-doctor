@@ -55,9 +55,32 @@ reviews:
         written. A link that appears at the path during the write is
         replaced by the rename: that race is accepted. Review error
         handling and exit status: 0 no deadlock, 1 deadlock found by the
-        check command, 2 any error, usage errors included. Flag any output
-        of durations, timestamps or performance figures of the target. Do
-        not ask for KDoc on declarations whose name says what they do.
+        check command, 2 any error, usage errors included; the watch command
+        never exits with 1. Flag any output of durations, timestamps or
+        performance figures of the target.
+        The web package serves the page of the watch command with the HTTP
+        server of the JDK, bound to the loopback address only. Review
+        strictly that a request is answered only if its Host header is
+        127.0.0.1 or localhost with the port in use, that a request with
+        an Origin header other than http:// followed by that Host in
+        lowercase is refused, that only GET is served, that a response
+        body comes only from a fixed table of class
+        path resources or from the view state, never from a name built
+        with request data, that the number of open event streams has a
+        fixed limit, that a slow or stalled client never blocks the
+        sampling loop, and that on shutdown the server stops and the child
+        process is stopped. Known limit, not a finding: a local process
+        can keep the request threads or the connections busy; the page
+        then stops answering, while sampling and shutdown go on. Also known:
+        the HTTP server of the JDK refuses some malformed requests, such as
+        a missing or repeated Host header or an invalid URI, before the
+        handler, with a short fixed error page and without the security
+        headers of the handler; the handler cannot change that. The view
+        state is built from pidin text: review that every string from the
+        snapshot passes through PidinText.printable and a length limit,
+        that the numbers of nodes and rows are capped, and that the view
+        state holds no instant and no duration.
+        Do not ask for KDoc on declarations whose name says what they do.
     - path: "src/test/**/*.kt"
       instructions: >-
         JUnit 5 tests. testdata/pidin/**/*.txt is real pidin output, excluded
@@ -66,12 +89,30 @@ reviews:
         IPCD_RAW_SAMPLES points to full captures kept outside the repository.
         Tests of the collect and cli packages start child processes from
         shell scripts that the test writes in the build directory: they
-        never run the real ssh and never open a network connection. Two
+        never run the real ssh. Tests of the web package start the
+        HTTP server on the loopback address, on a port chosen by the system,
+        and connect only to it. No test connects to another host and no
+        test runs a browser. Two
         tests assert results that docs/MODEL.md lists as limits of the
         model. Flag tests that cannot fail, tests that depend on the machine
         or on execution order, tests that assert an elapsed time or can wait
         without a bound, and missing cases for malformed input. Do not ask
         to replace literal expected values with constants.
+    - path: "src/main/resources/web/**"
+      instructions: >-
+        Page of the watch command: plain HTML, CSS and JavaScript, no build
+        step, no framework. vendor/ is third-party and excluded from
+        review. The server computes nodes, edges, classes, positions and
+        detail rows; the page only draws them. Review strictly that text
+        from the server reaches the document only through textContent or
+        Cytoscape element data, never through innerHTML, outerHTML,
+        insertAdjacentHTML, document.write, eval, new Function or a string
+        given to setTimeout, that the page loads nothing from another
+        origin, and that it shows no clock time and no duration. The page
+        is served with a Content-Security-Policy without unsafe-inline and
+        unsafe-eval: flag inline scripts, inline styles and inline event
+        handlers. Do not ask for a bundler, a framework, TypeScript or
+        JavaScript unit tests.
     - path: "**/*.gradle.kts"
       instructions: >-
         Gradle 9 Kotlin DSL, one module, built with JDK 21 or later for Java

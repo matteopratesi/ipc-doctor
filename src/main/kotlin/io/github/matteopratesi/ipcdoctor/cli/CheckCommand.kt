@@ -10,9 +10,7 @@ import com.github.ajalt.clikt.parameters.arguments.argument
 import com.github.ajalt.clikt.parameters.arguments.convert
 import com.github.ajalt.clikt.parameters.arguments.optional
 import com.github.ajalt.clikt.parameters.groups.provideDelegate
-import com.github.ajalt.clikt.parameters.options.convert
 import com.github.ajalt.clikt.parameters.options.default
-import com.github.ajalt.clikt.parameters.options.NullableOption
 import com.github.ajalt.clikt.parameters.options.multiple
 import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.types.choice
@@ -31,7 +29,6 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.encodeToStream
 import java.io.OutputStream
 import java.io.PrintStream
-import java.nio.file.InvalidPathException
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
@@ -81,16 +78,7 @@ internal class CheckCommand(private val out: PrintStream, private val host: Host
     override fun help(context: Context): String =
         "Looks for deadlocks on a target over ssh, through an executable, or in saved captures."
 
-    // Clikt shows a short option with its value as "-p=<port>", which passes "=<port>" as the
-    // value. The help shows "-p <port>" instead.
-    override fun allHelpParams(): List<HelpFormatter.ParameterHelp> = super.allHelpParams().map { param ->
-        val name = (param as? HelpFormatter.ParameterHelp.Option)?.names?.singleOrNull()
-        if (param is HelpFormatter.ParameterHelp.Option && param.metavar != null && name?.length == 2) {
-            param.copy(names = setOf("$name ${param.metavar}"), metavar = null)
-        } else {
-            param
-        }
-    }
+    override fun allHelpParams(): List<HelpFormatter.ParameterHelp> = spacedShortOptions(super.allHelpParams())
 
     override fun run() {
         // With the context of this command, the usage printed is that of check.
@@ -190,15 +178,6 @@ internal class CheckCommand(private val out: PrintStream, private val host: Host
         const val MAX_SAMPLES = 100
         const val DEFAULT_INTERVAL_MS = 1000
         const val MAX_INTERVAL_MS = 60_000
-    }
-}
-
-private fun NullableOption<String, String>.path(): NullableOption<Path, Path> = convert { value ->
-    if (value.isEmpty()) fail("empty path")
-    try {
-        Path.of(value)
-    } catch (e: InvalidPathException) {
-        fail("invalid path: ${e.reason}")
     }
 }
 
