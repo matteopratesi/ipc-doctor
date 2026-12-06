@@ -545,7 +545,7 @@ A cycle can also go through a mutex. In `mixed-deadlock`, audio-srv runs three t
  9162776   1 demo-client        main                 REPLY          9113622
 ```
 
-audio-srv has a thread in RECEIVE, so it looks free. But config-srv is in REPLY on audio-srv: `rx-0` received its query and waits in MUTEX. A MUTEX row gives the address of the mutex, then its owner as pid and tid: `9113622-03` is `rx-2`, the thread in REPLY on config-srv. The roles change from run to run. `check` follows the owner for you:
+audio-srv has a thread in RECEIVE, so it looks free. But config-srv is in REPLY on audio-srv: `rx-0` received its query and waits in MUTEX. A MUTEX row gives the address of the mutex, then its owner as pid and tid: `9113622-03` is `rx-2`, the thread in REPLY on config-srv. All three threads run `rx_loop()`, so which one takes which role depends on which one receives each message. `check` follows the owner for you:
 
 ```bash
 build/install/ipcdoctor/bin/ipcdoctor check --ssh-command "$IPCD_SSH"; echo "exit=$?"
