@@ -8,11 +8,16 @@ import io.github.matteopratesi.ipcdoctor.graph.DeadlockTracker
 import io.github.matteopratesi.ipcdoctor.graph.Explainer
 import io.github.matteopratesi.ipcdoctor.graph.Report
 import io.github.matteopratesi.ipcdoctor.graph.Synthetic.mutex
+import io.github.matteopratesi.ipcdoctor.graph.Synthetic.other
 import io.github.matteopratesi.ipcdoctor.graph.Synthetic.process
 import io.github.matteopratesi.ipcdoctor.graph.Synthetic.snapshot
 import io.github.matteopratesi.ipcdoctor.graph.Verdict
+import io.github.matteopratesi.ipcdoctor.graph.reportJson
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -80,6 +85,44 @@ class CheckToolTest {
         val error = Report(verdict = Verdict.ERROR, samples = 1, confirmAfter = 2, error = "x")
             .copy(warnings = warnings(12))
         assertEquals("ERROR: x\nWarnings:$ten\n  ... and 2 more", CheckTool.text(error).text)
+    }
+
+    @Test
+    fun warningsThatTheReportLeavesOut() {
+        // The notes of a sample are its warnings: the report lists the first 100, then counts the others.
+        val ends = mapOf(
+            9 to "",
+            10 to "",
+            11 to "\n  ... and 1 more",
+            100 to "\n  ... and 90 more",
+            101 to "\n  ... and 91 more",
+            150 to "\n  ... and 140 more",
+        )
+        for ((count, end) in ends) {
+            val report = DeadlockTracker(1).add(DeadlockAnalyzer.analyze(IDLE), List(count) { "note $it" })
+            assertEquals(minOf(count, Report.MAX_WARNINGS + 1), report.warnings.size, "$count")
+            val listed = (0 until minOf(count, CheckTool.MAX_WARNINGS)).joinToString("") { "\n  sample 1: note $it" }
+            assertEquals(Explainer.text(report) + "Warnings:" + listed + end, CheckTool.text(report).text, "$count")
+        }
+        // After the first ten cycles not seen again the report only counts them, with fewer than 100 listed.
+        val tracker = DeadlockTracker(2)
+        repeat(15) {
+            tracker.add(DeadlockAnalyzer.analyze(CYCLE))
+            tracker.add(DeadlockAnalyzer.analyze(IDLE))
+        }
+        val cycles = tracker.add(DeadlockAnalyzer.analyze(IDLE))
+        assertEquals(11, cycles.warnings.size)
+        assertEquals("5 more warnings not shown", cycles.warnings.last())
+        val lines = CheckTool.text(cycles).text.split('\n')
+        assertEquals(cycles.warnings.take(10).map { "  $it" }, lines.dropLast(1).takeLast(10))
+        assertEquals("  ... and 5 more", lines.last())
+        // The count stays out of the JSON report, which keeps its own line.
+        val report = DeadlockTracker(1).add(DeadlockAnalyzer.analyze(IDLE), List(150) { "note $it" })
+        assertEquals(50, report.warningsNotShown)
+        val json = reportJson.encodeToJsonElement(Report.serializer(), report).jsonObject
+        assertFalse("warningsNotShown" in json)
+        assertEquals("50 more warnings not shown", json["warnings"]!!.jsonArray.last().jsonPrimitive.content)
+        assertEquals(report.copy(warningsNotShown = 0), reportJson.decodeFromJsonElement(Report.serializer(), json))
     }
 
     @Test
@@ -179,5 +222,9 @@ class CheckToolTest {
             "mutex-deadlock-long-pid",
         )
         const val TEXT_OK = "OK: no deadlock in 1 sample\nBlocking waits: none"
+
+        // A process whose two threads wait for the mutex that the other holds, and the same process idle.
+        val CYCLE = snapshot(process(10, "a", mutex(1, 10, 2), mutex(2, 10, 1)))
+        val IDLE = snapshot(process(10, "a", other(1, "NANOSLEEP"), other(2, "NANOSLEEP")))
     }
 }

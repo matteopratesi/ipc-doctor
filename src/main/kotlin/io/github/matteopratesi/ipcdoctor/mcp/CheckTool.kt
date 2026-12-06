@@ -53,17 +53,20 @@ internal object CheckTool {
 
     /**
      * The text that check prints for [report], `ERROR: <reason>` if the check failed, then the
-     * first [MAX_WARNINGS] warnings of the report and a count of the others. A deadlock found is
-     * not an error. Each line is printable, the text is at most [MAX_TEXT_CHARS] chars and does
-     * not end with a newline.
+     * first [MAX_WARNINGS] warnings of the report and a count of the others, those that the report
+     * itself leaves out included. A deadlock found is not an error. Each line is printable, the
+     * text is at most [MAX_TEXT_CHARS] chars and does not end with a newline.
      */
     fun text(report: Report): ToolText {
         val lines = Explainer.text(report).removeSuffix("\n").split('\n').toMutableList()
-        val warnings = report.warnings
-        if (warnings.isNotEmpty()) {
+        // A list that the report cut ends with its own count of the others: not a warning.
+        val notShown = report.warningsNotShown
+        val warnings = if (notShown > 0) report.warnings.dropLast(1) else report.warnings
+        val more = maxOf(0, warnings.size - MAX_WARNINGS) + notShown.toLong()
+        if (warnings.isNotEmpty() || more > 0) {
             lines += "Warnings:"
             for (warning in warnings.take(MAX_WARNINGS)) lines += "  $warning"
-            if (warnings.size > MAX_WARNINGS) lines += "  ... and ${warnings.size - MAX_WARNINGS} more"
+            if (more > 0) lines += "  ... and $more more"
         }
         return ToolText(join(lines), isError = report.verdict == Verdict.ERROR)
     }
