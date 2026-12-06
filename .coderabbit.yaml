@@ -70,7 +70,11 @@ reviews:
         sampling loop, and that on shutdown the server stops and the child
         process is stopped. Known limit, not a finding: a local process
         can keep the request threads or the connections busy; the page
-        then stops answering, while sampling and shutdown go on. The view
+        then stops answering, while sampling and shutdown go on. Also known:
+        the HTTP server of the JDK refuses some malformed requests, such as
+        a missing or repeated Host header or an invalid URI, before the
+        handler, with a short fixed error page and without the security
+        headers of the handler; the handler cannot change that. The view
         state is built from pidin text: review that every string from the
         snapshot passes through PidinText.printable and a length limit,
         that the numbers of nodes and rows are capped, and that the view
