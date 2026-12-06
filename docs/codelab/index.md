@@ -336,12 +336,14 @@ pidin channels
 
 The channel id is in hex. On the channel of audio-srv, `SendQ 1` is config-srv, waiting to be received; `ReceiveQ 0`: no thread of audio-srv receives; `ReplyQ 1` is demo-client, waiting for a reply. On config-srv, `ReplyQ 1` is audio-srv. The serial driver, for comparison, has `ksh` in `ReplyQ` and a free thread in `ReceiveQ`.
 
-With `-v`, Blocked also names the server, and after its pid gives the connection id of the client, the channel and the connection id on the server side. `-v` cuts the value to the column, so widen it with `%60B`:
+Add `-v` to see more in Blocked. `-v` cuts the value to the column, so widen it with `%60B`:
 
 ```sh
 # on the target
 pidin -v -F "%a %b %N %h %J %60B" | grep -E "STATE|SEND|REPLY"
 ```
+
+Blocked now names the server, and after its pid gives the connection id of the client, the channel and the connection id on the server side.
 
 The third check is a second look. Run the filter of step 6 again:
 
