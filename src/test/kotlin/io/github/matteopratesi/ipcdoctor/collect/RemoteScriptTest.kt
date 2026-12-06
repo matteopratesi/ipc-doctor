@@ -9,7 +9,7 @@ import kotlin.test.assertTrue
 class RemoteScriptTest {
     @Test
     fun wholeCommand() {
-        val threads = "echo \"\$m B threads\" || exit 1; timeout 7 pidin -v -F \"%a %b %N %h %J %B\"; r=\$?; echo; " +
+        val threads = "echo \"\$m B threads\" || exit 1; timeout 7 pidin -v -F \"%a %b %N %h %J %60B\"; r=\$?; echo; " +
             "echo \"\$m E threads \$r\" || exit 1; "
         val channels = "echo \"\$m B channels\" || exit 1; timeout 7 pidin channels; r=\$?; echo; " +
             "echo \"\$m E channels \$r\" || exit 1; "
@@ -17,6 +17,13 @@ class RemoteScriptTest {
         val done = "echo \"\$m DONE\""
         assertEquals("m=IPCD-$NONCE; $threads$channels$fds$done", RemoteScript.build(NONCE, 30, fds = true))
         assertEquals("m=IPCD-$NONCE; $threads$channels$done", RemoteScript.build(NONCE, 30, fds = false))
+    }
+
+    @Test
+    fun blockedWidth() {
+        // Over 28, the default, a value with an 8-digit pid is followed by a space. Up to 80, pidin
+        // pads the lines to the header.
+        assertTrue(RemoteScript.BLOCKED_WIDTH in 29..80, "${RemoteScript.BLOCKED_WIDTH}")
     }
 
     @Test

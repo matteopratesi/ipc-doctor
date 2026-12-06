@@ -6,6 +6,7 @@ import io.github.matteopratesi.ipcdoctor.model.SourceStatus
 import io.github.matteopratesi.ipcdoctor.model.ThreadInfo
 import io.github.matteopratesi.ipcdoctor.model.Wait
 import io.github.matteopratesi.ipcdoctor.model.Wait.OnProcess.Kind.REPLY
+import io.github.matteopratesi.ipcdoctor.model.Wait.OnProcess.Kind.SEND
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -449,9 +450,75 @@ class ThreadsParserTest {
         )
     }
 
+    @Test
+    fun verboseValueThatFillsTheColumnMayBeCut() {
+        // pidin -v cuts SEND and REPLY values to the column, 28 by default: with an 8-digit pid the value
+        // fills it, and a value that fills it may have lost its end.
+        val lines = listOf(
+            HEADER,
+            line(6508566, 1, "audio-srv", "rx-0", "REPLY", "config-srv(6524951) 2s-1-1s"),
+            line(14635029, 1, "audio-srv", "rx-0", "REPLY", "config-srv(14659606) 2s-1-1s"),
+            line(15429653, 2, "audio-srv", "rx-1", "REPLY", "config-server-long-name(1544"),
+        )
+        assertEquals(listOf(95, 96, 96), lines.drop(1).map { it.trimEnd(' ').length })
+        val parsed = parse(text(lines), verbose = true)
+        assertEquals(SourceStatus.OK, parsed.status)
+        assertEquals(replyToConfig(6524951), parsed.thread(6508566, 1).wait)
+        assertEquals(null, parsed.thread(14635029, 1).wait)
+        assertEquals(null, parsed.thread(15429653, 2).wait)
+        assertEquals(
+            listOf(
+                "threads-v.txt:3: REPLY value may be cut: 'config-srv(14659606) 2s-1-1s'",
+                "threads-v.txt:4: REPLY value may be cut: 'config-server-long-name(1544'",
+            ),
+            parsed.warnings,
+        )
+    }
+
+    @Test
+    fun verboseValuesInAWideColumn() {
+        // 60 characters: with an 8-digit pid a name of up to 41 characters fits.
+        val name = "config-server-" + "0123456789".repeat(3)
+        val lines = listOf(
+            WIDE_HEADER,
+            wide(6508566, 1, "audio-srv", "rx-0", "REPLY", "config-srv(6524951) 2s-1-1s"),
+            wide(14635029, 1, "audio-srv", "rx-0", "REPLY", "config-srv(14659606) 2s-1-1s"),
+            wide(14659606, 1, "config-srv", "rx-0", "SEND", "audio-srv(14635029) 1s-1-1s"),
+            wide(14684183, 1, "demo-client", "main", "REPLY", "config-srv(146596061) 2s-1-1s"),
+            wide(15429653, 1, "audio-srv", "rx-0", "REPLY", "${name.take(41)}(15446038) 2s-1-1s"),
+            wide(15429653, 2, "audio-srv", "rx-1", "REPLY", "${name.take(42)}(15446038) 2s-1-1s"),
+            // A 9-digit pid moves the rest of the line by one character.
+            wide(103260182, 1, "audio-srv", "rx-0", "REPLY", "config-srv(103284759) 2s-1-1s"),
+        )
+        assertEquals(List(6) { WIDE_HEADER.length } + (WIDE_HEADER.length + 1), lines.drop(1).map { it.length })
+        val parsed = parse(text(lines), verbose = true)
+        assertEquals(SourceStatus.OK, parsed.status)
+        assertEquals(replyToConfig(6524951), parsed.thread(6508566, 1).wait)
+        assertEquals(replyToConfig(14659606), parsed.thread(14635029, 1).wait)
+        assertEquals(
+            Wait.OnProcess(SEND, 14635029, "audio-srv", ConnId(1, true), 1, ConnId(1, true)),
+            parsed.thread(14659606, 1).wait,
+        )
+        assertEquals(replyToConfig(146596061), parsed.thread(14684183, 1).wait)
+        assertEquals(
+            Wait.OnProcess(REPLY, 15446038, name.take(41), ConnId(2, true), 1, ConnId(1, true)),
+            parsed.thread(15429653, 1).wait,
+        )
+        // 60 characters fill the column.
+        assertEquals(null, parsed.thread(15429653, 2).wait)
+        assertEquals(replyToConfig(103284759), parsed.thread(103260182, 1).wait)
+        assertEquals(
+            listOf("threads-v.txt:7: REPLY value may be cut: '${name.take(42)}(15446038) 2s-1-1s'"),
+            parsed.warnings,
+        )
+    }
+
     // The source is named as in a capture directory.
     private fun parse(text: String, verbose: Boolean = false) =
         ThreadsParser.parse(text, if (verbose) "threads-v.txt" else "threads.txt", verbose)
+
+    // REPLY with -v, as audio-srv waits on config-srv in the captures.
+    private fun replyToConfig(pid: Int) = Wait.OnProcess(REPLY, pid, "config-srv", ConnId(2, true), 1, ConnId(1, true))
 
     private fun Parsed<ThreadList>.thread(pid: Int, tid: Int): ThreadInfo =
         value.processes.single { it.pid == pid }.threads.single { it.tid == tid }

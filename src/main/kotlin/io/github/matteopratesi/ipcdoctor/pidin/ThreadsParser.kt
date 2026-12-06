@@ -17,8 +17,9 @@ data class ThreadsProcess(val pid: Int, val name: String, val threads: List<Thre
 data class ThreadList(val processes: List<ThreadsProcess>, val partialPids: Set<Int>, val pidLost: Boolean = false)
 
 /**
- * Reads `pidin -F "%a %b %N %h %J %B"`, with or without `-v`. The columns come from the header.
- * A pid over 8 digits or a tid over 3 shifts the columns after it.
+ * Reads `pidin -F "%a %b %N %h %J %B"`, with or without `-v`, with a Blocked column of any width,
+ * such as `%60B`. The columns come from the header. A pid over 8 digits or a tid over 3 shifts the
+ * columns after it.
  */
 object ThreadsParser {
     private val HEADER = Regex("""\s*pid\s+tid\s+name\s+thread name\s+STATE\s+Blocked\s*""")
