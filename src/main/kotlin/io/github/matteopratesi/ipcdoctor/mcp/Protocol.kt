@@ -106,9 +106,13 @@ internal class Protocol(info: ServerInfo) {
         else -> error(id, JsonRpc.METHOD_NOT_FOUND, METHOD_NOT_FOUND)
     }
 
-    // A version not served gets the first legacy one: the client goes on or closes.
+    // A version not served gets the first legacy one: the client goes on or closes. Both legacy
+    // revisions require the capabilities and the information of the client, which are not read.
     private fun initialize(id: JsonPrimitive, params: JsonObject): Answer {
-        val asked = JsonRpc.string(params["protocolVersion"]) ?: return invalidParams(id)
+        val asked = JsonRpc.string(params["protocolVersion"])
+        if (asked == null || params["capabilities"] !is JsonObject || params["clientInfo"] !is JsonObject) {
+            return invalidParams(id)
+        }
         initialized = true
         return reply(id, initializeResults[asked] ?: initializeResults.getValue(LEGACY_VERSIONS.first()))
     }

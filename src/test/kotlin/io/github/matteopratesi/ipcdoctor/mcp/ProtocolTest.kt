@@ -109,8 +109,23 @@ class ProtocolTest {
             assertEquals("result ${initialized(given)}", describe(protocol, initialize(asked)), asked)
             assertEquals("result $LEGACY_TOOLS", describe(protocol, legacyCall("tools/list")), asked)
         }
-        // Without a version as a string, the session is not open.
-        for (params in listOf("{}", """{"protocolVersion":20251125}""", """{"protocolVersion":null}""")) {
+        // Without a version as a string, or without capabilities and client information as objects,
+        // the session is not open.
+        val info = """"clientInfo":{"name":"t","version":"0"}"""
+        val invalid = listOf(
+            "{}",
+            """{"protocolVersion":20251125}""",
+            """{"protocolVersion":null}""",
+            """{"protocolVersion":"2025-11-25",$info}""",
+            """{"protocolVersion":"2025-11-25","capabilities":[],$info}""",
+            """{"protocolVersion":"2025-11-25","capabilities":null,$info}""",
+            """{"protocolVersion":"2025-11-25","capabilities":"tools",$info}""",
+            """{"protocolVersion":"2025-06-18","capabilities":{}}""",
+            """{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":"t"}""",
+            """{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":[]}""",
+            """{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":null}""",
+        )
+        for (params in invalid) {
             val protocol = Protocol(INFO)
             assertEquals(INVALID_PARAMS, describe(protocol, line("initialize", params)), params)
             assertEquals(NO_VERSION, describe(protocol, legacyCall("tools/list")), params)
