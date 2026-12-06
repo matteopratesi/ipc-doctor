@@ -106,6 +106,7 @@ class McpProcessTest {
 
     @Test
     fun inputEndsDuringACheck() {
+        assumeTrue(System.getProperty("os.name") == "Linux", "the threads of the server, in /proc")
         val started = fifo("started")
         val go = fifo("go")
         val capture = Path.of(TESTDATA, "ok-idle").toAbsolutePath()
@@ -123,7 +124,11 @@ class McpProcessTest {
         Server(listOf("--ssh-command", "$held", "--samples", "1")).use { server ->
             server.send(INIT, CALL)
             pid(started)
+            assertTrue(READER in threads(server.process), "no thread $READER in mcp")
             server.closeInput()
+            // The reader puts the end on the queue of the server, then ends: the server takes the
+            // end before the result of the check, which comes after the release.
+            assertTrue(poll { READER !in threads(server.process) }, "the end of the input was not read")
             release(go)
             assertEquals(0, server.exit())
             val messages = server.messages()
@@ -272,6 +277,31 @@ class McpProcessTest {
         assertFalse(ProcessHandle.of(pid).map { it.isAlive }.orElse(false), "process $pid is still there")
     }
 
+    // The names of the threads of [process]: Linux gives each thread of a JVM the name of its Java
+    // thread, cut to 15 bytes.
+    private fun threads(process: Process): List<String> =
+        Files.list(Path.of("/proc/${process.pid()}/task")).use { tasks ->
+            tasks.toList().mapNotNull { task ->
+                try {
+                    Files.readString(task.resolve("comm")).trim()
+                } catch (ignored: IOException) {
+                    // The thread has ended meanwhile.
+                    null
+                }
+            }
+        }
+
+    // True once [condition] holds. Polls within a bound.
+    private fun poll(condition: () -> Boolean): Boolean {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS)
+        var met = condition()
+        while (!met && System.nanoTime() < deadline) {
+            Thread.sleep(POLL_MILLIS)
+            met = condition()
+        }
+        return met
+    }
+
     private fun fifo(name: String): Path {
         val path = dir.resolve(name)
         val mkfifo = ProcessBuilder("mkfifo", "$path").inheritIO().start()
@@ -292,6 +322,10 @@ class McpProcessTest {
     private companion object {
         const val MAIN = "io.github.matteopratesi.ipcdoctor.cli.MainKt"
         const val SIGTERM_STATUS = 143
+
+        // The thread of the server that reads standard input.
+        const val READER = "mcp-input"
+        const val POLL_MILLIS = 20L
         val TESTDATA: String =
             Path.of(System.getProperty("ipcd.testdata", "testdata/pidin")).toAbsolutePath().toString()
         const val INIT = """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18",""" +

@@ -195,6 +195,11 @@ class McpServerTest {
             check.started.awaitOrFail("the check did not start")
             server.feed.end()
             server.feed.endRead.awaitOrFail("the end of the input was not read")
+            // The reader puts the end on the queue of the server, then ends: the server takes the
+            // end before the result of the check, which comes after the release.
+            val reader = server.feed.reader ?: fail("no reader of the input")
+            reader.join(TimeUnit.SECONDS.toMillis(WAIT_SECONDS))
+            assertFalse(reader.isAlive, "the reader of the input did not end")
             check.release.countDown()
             assertEquals(Ended.INPUT_CLOSED, server.ended())
             assertEquals(listOf(TEXT_OK), server.out.messages().map { it.result().text() })

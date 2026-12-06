@@ -37,6 +37,11 @@ internal class Feed : InputStream() {
     /** Counted down when a read returns the end of the input. */
     val endRead = CountDownLatch(1)
 
+    /** The thread that read the end of the input, once [endRead] is counted down. */
+    @Volatile
+    var reader: Thread? = null
+        private set
+
     fun send(line: String) = chunks.put("$line\n".toByteArray())
 
     fun end() = chunks.put(END)
@@ -58,6 +63,7 @@ internal class Feed : InputStream() {
             }
         }
         if (ended) {
+            reader = Thread.currentThread()
             endRead.countDown()
             return -1
         }
