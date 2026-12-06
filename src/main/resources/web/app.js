@@ -143,6 +143,14 @@
         'curve-style': 'unbundled-bezier',
         'control-point-distances': 36,
         'control-point-weights': 0.5
+      }),
+      // A thread that waits on itself. The default loop is too small for a thread this wide: it is
+      // not drawn, or hidden behind the thread. This one is an arch under the thread: with its label
+      // it stays in the padding of the box and above the next row.
+      rule('edge:loop', {
+        'loop-direction': '180deg',
+        'loop-sweep': '-120deg',
+        'control-point-step-size': 50
       })
     ].concat(
       kinds.map((kind) => tinted('edge.' + kind, kind)),
