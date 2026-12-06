@@ -6,6 +6,7 @@ import io.github.matteopratesi.ipcdoctor.mcp.Lines
 import io.github.matteopratesi.ipcdoctor.mcp.Stalled
 import io.github.matteopratesi.ipcdoctor.mcp.WAIT_SECONDS
 import io.github.matteopratesi.ipcdoctor.mcp.assertWire
+import io.github.matteopratesi.ipcdoctor.mcp.bounded
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -253,8 +254,10 @@ class McpCliTest {
         val err = ByteArrayOutputStream()
         val input = ByteArrayInputStream("$INIT\n$PING\n".toByteArray())
         val args = arrayOf("mcp", "--from", "$TESTDATA/ok-idle")
-        val status = PrintStream(failing, true, Charsets.UTF_8).use { o ->
-            PrintStream(err, true, Charsets.UTF_8).use { e -> run(args, o, e, host(input)) }
+        val status = bounded {
+            PrintStream(failing, true, Charsets.UTF_8).use { o ->
+                PrintStream(err, true, Charsets.UTF_8).use { e -> run(args, o, e, host(input)) }
+            }
         }
         assertEquals(2, status)
         assertEquals("ipcdoctor: cannot write to standard output\n", err.toString(Charsets.UTF_8))
@@ -292,7 +295,8 @@ class McpCliTest {
         assertEquals(System.getProperty("ipcd.version"), VERSION)
     }
 
-    // The mcp command on this thread, with [lines] as standard input.
+    // The mcp command on a thread of its own, with [lines] as standard input: the wait for it has a
+    // bound.
     private fun mcp(
         args: List<String>,
         vararg lines: String,
@@ -302,9 +306,11 @@ class McpCliTest {
         val stdin = input ?: ByteArrayInputStream(lines.joinToString("") { "$it\n" }.toByteArray())
         val out = ByteArrayOutputStream()
         val err = ByteArrayOutputStream()
-        val status = PrintStream(out, true, Charsets.UTF_8).use { o ->
-            PrintStream(err, true, Charsets.UTF_8).use { e ->
-                run((listOf("mcp") + args).toTypedArray(), o, e, host(stdin, sshProgram))
+        val status = bounded {
+            PrintStream(out, true, Charsets.UTF_8).use { o ->
+                PrintStream(err, true, Charsets.UTF_8).use { e ->
+                    run((listOf("mcp") + args).toTypedArray(), o, e, host(stdin, sshProgram))
+                }
             }
         }
         return Served(status, out.toByteArray(), err.toString(Charsets.UTF_8))

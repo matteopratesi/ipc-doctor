@@ -8,6 +8,7 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.FutureTask
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
@@ -15,6 +16,16 @@ import kotlin.test.fail
 
 /** The longest wait of a test, in seconds: a wait that runs out fails the test. */
 internal const val WAIT_SECONDS = 60L
+
+/**
+ * Runs [block] on a daemon thread and returns its result. A wait longer than [WAIT_SECONDS] fails
+ * the test, and the thread is left: the JVM does not wait for it.
+ */
+internal fun <T> bounded(block: () -> T): T {
+    val task = FutureTask(block)
+    Thread(task, "test-bounded").apply { isDaemon = true }.start()
+    return task.get(WAIT_SECONDS, TimeUnit.SECONDS)
+}
 
 /** An input that the test feeds a line at a time. A read waits for the next line or for [end]. */
 internal class Feed : InputStream() {
