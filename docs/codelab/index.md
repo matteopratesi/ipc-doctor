@@ -97,3 +97,90 @@ OK: no deadlock in 1 sample
 Blocking waits: none
 exit=0
 ```
+
+## 4. Message passing in one page
+
+Three kernel calls do the work:
+
+- [`MsgSend()`](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/m/msgsend.html): a client thread sends a message to a server channel and blocks until the reply.
+- [`MsgReceive()`](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/m/msgreceive.html): a server thread blocks on its channel until a message comes.
+- [`MsgReply()`](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/m/msgreply.html): the server answers a message it received, and the client goes on.
+
+`MsgReply()` does not block. A thread blocked in the other two calls is in one of three states:
+
+| State | Thread | Waits for |
+|---|---|---|
+| SEND | Client | A server thread to receive its message |
+| REPLY | Client | The server to reply |
+| RECEIVE | Server | A message on its channel |
+
+A client in `MsgSend()` can wait twice: in SEND until a server thread receives the message, then in REPLY until the server replies. If a server thread is already in RECEIVE, the message goes to it at once and the client goes straight to REPLY.
+
+```text
+client thread                          server thread
+                                       MsgReceive(): RECEIVE
+MsgSend() --------- message ---------> MsgReceive() returns
+  REPLY                                works on the message
+MsgSend() returns <------ reply ------ MsgReply()
+```
+
+The other states are in [Synchronous message passing](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.sys_arch/topic/ipc_Sync_messaging.html) and [Thread lifecycle](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.sys_arch/topic/kernel_Life_Cycle.html).
+
+The demo programs use these calls. `demo-client` sends in `play()`, in [`demo/demo-client.c`](../../demo/demo-client.c):
+
+```c
+static int play(int coid, bool hires)
+...
+    if (MsgSend(coid, &msg, sizeof msg, &rep, sizeof rep) == -1) {
+```
+
+`audio-srv` receives in `rx_loop()`, in [`demo/audio-srv.c`](../../demo/audio-srv.c):
+
+```c
+static void *rx_loop(void *arg)
+...
+        rcvid_t rcvid = MsgReceive(chid, &msg, sizeof msg, &info);
+```
+
+Both servers reply in `ipcd_reply()`, in [`demo/ipcd_common.h`](../../demo/ipcd_common.h):
+
+```c
+static inline void ipcd_reply(rcvid_t rcvid, int err, const struct ipcd_reply *rep)
+{
+    int rc = err != 0 ? MsgError(rcvid, err) : MsgReply(rcvid, EOK, rep, sizeof *rep);
+```
+
+A server creates its channel and registers a name with [`name_attach()`](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/n/name_attach.html), and a client connects to the name with [`name_open()`](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/n/name_open.html). audio-srv registers `ipcd-audio` and answers a play request with the rate it asks config-srv for. config-srv registers `ipcd-config`.
+
+Start the two servers. `scenario.sh` stops the demo programs of an earlier scenario, starts those of this one in the background on the target, waits for the thread states it expects and prints the demo threads:
+
+```bash
+./scripts/scenario.sh ok-idle
+```
+
+```text
+     pid tid name               thread name          STATE          Blocked
+ 1781782   1 audio-srv          rx-0                 RECEIVE        1
+ 1806359   1 config-srv         rx-0                 RECEIVE        1
+```
+
+Each server has one thread, `rx-0`, in RECEIVE on channel 1: it is free. On the target, list the registered names:
+
+```sh
+# on the target
+ls /dev/name/local
+```
+
+```text
+ipcd-audio
+ipcd-config
+```
+
+Then send a request:
+
+```sh
+# on the target
+/tmp/ipcd/demo-client play
+```
+
+It prints `play ok:` and the rate. The request went to audio-srv, audio-srv asked config-srv, and both replied.
