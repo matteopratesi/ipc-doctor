@@ -27,7 +27,7 @@ build/install/ipcdoctor/bin/ipcdoctor watch --replay testdata/pidin/ok-idle --re
 
 `check` prints the cycle of `msg-deadlock` between audio-srv and config-srv, the client blocked behind it and why, then `exit=1`. For `slow-chain` it prints `OK: no deadlock in 1 sample`, the two waits that can still end, and `exit=0`: a slow server is not a deadlock.
 
-`watch` prints the address of its page, `http://127.0.0.1:8787/`: open it in a browser. The tool takes a sample from each directory, then from the last one again, until Ctrl-C. The page goes from green for `ok-idle`, to green with two thin dashed grey arrows for `slow-chain`, to amber for the first sample of `msg-deadlock`, to red: the cycle is in two samples in a row.
+`watch` prints the address of its page, `http://127.0.0.1:8787/`: open it in a browser. The tool takes a sample from each directory, then from the last one again, until Ctrl-C. After the first samples, green for `ok-idle` and `slow-chain`, amber for the first sample of `msg-deadlock`, the page stays red: the cycle is in two samples in a row.
 
 The captures in `testdata/pidin/` are real `pidin` output from QNX OS 8.0, reduced to the processes the tests need. The expected verdict of each one is in its `EXPECTED.md`.
 
