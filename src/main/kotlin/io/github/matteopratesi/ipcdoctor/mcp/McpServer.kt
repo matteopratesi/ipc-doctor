@@ -30,7 +30,8 @@ internal enum class Ended { INPUT_CLOSED, INPUT_FAILED, OUTPUT_FAILED, OUTPUT_BL
  * @param check runs the check, and returns early if its thread is interrupted.
  * @param outputWaitNanos the longest wait for a message to be written and flushed. Past it, the
  *   server stops as on a failed write, and [serve] returns [Ended.OUTPUT_BLOCKED].
- * @param log takes a line for standard error. Called only by the thread that serves.
+ * @param log takes a line for standard error, and does not wait for it to be written: a client may
+ *   read no standard error. Called only by the thread that serves.
  */
 internal class McpServer(
     private val input: InputStream,

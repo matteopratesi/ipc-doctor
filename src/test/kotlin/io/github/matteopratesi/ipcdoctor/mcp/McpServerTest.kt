@@ -454,17 +454,6 @@ class McpServerTest {
         }
     }
 
-    // An output that takes no byte until released.
-    private class Stalled : OutputStream() {
-        val release = CountDownLatch(1)
-
-        override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
-
-        override fun write(b: ByteArray, off: Int, len: Int) {
-            check(release.await(WAIT_SECONDS, TimeUnit.SECONDS)) { "the output was not released" }
-        }
-    }
-
     private fun CountDownLatch.awaitOrFail(message: String) = assertTrue(await(WAIT_SECONDS, TimeUnit.SECONDS), message)
 
     private fun JsonObject.result(): JsonObject = this["result"]?.jsonObject ?: fail("no result: $this")

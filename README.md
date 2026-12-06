@@ -386,7 +386,7 @@ Give absolute paths: the client chooses the directory the server starts in.
 
 When standard input ends, a check in progress ends first and its answer is written; then the server exits.
 
-If standard output does not take a message within the value of `--timeout`, its default with `--from`, the server stops the check in progress with its child process, writes `ipcdoctor: standard output blocked` to standard error and exits with 2.
+If standard output does not take a message within the value of `--timeout`, its default with `--from`, the server stops the check in progress with its child process, writes `ipcdoctor: standard output blocked` to standard error and exits with 2. If standard error does not take its lines, the server goes on and drops the oldest of those waiting; before it exits, it waits for the others within the same limit.
 
 Exit status:
 

@@ -3,6 +3,7 @@ package io.github.matteopratesi.ipcdoctor.cli
 
 import io.github.matteopratesi.ipcdoctor.mcp.Feed
 import io.github.matteopratesi.ipcdoctor.mcp.Lines
+import io.github.matteopratesi.ipcdoctor.mcp.Stalled
 import io.github.matteopratesi.ipcdoctor.mcp.WAIT_SECONDS
 import io.github.matteopratesi.ipcdoctor.mcp.assertWire
 import kotlinx.serialization.json.JsonObject
@@ -239,6 +240,33 @@ class McpCliTest {
         }
         assertEquals(2, status)
         assertEquals("ipcdoctor: cannot write to standard output\n", err.toString(Charsets.UTF_8))
+    }
+
+    @Test
+    fun standardErrorThatBlocks() {
+        // A client that reads no standard error, in a session of revision 2025-06-18: each line
+        // whose id cannot be read gets no answer, only a line on standard error.
+        val stalled = Stalled()
+        val feed = Feed()
+        val lines = Lines()
+        // Not closed: a write that waits holds the lock of the stream.
+        val err = PrintStream(stalled, true, Charsets.UTF_8)
+        val args = arrayOf("mcp", "--ssh-command", "/bin/true", "--timeout", "5")
+        val task = FutureTask { PrintStream(lines, true, Charsets.UTF_8).use { o -> run(args, o, err, host(feed)) } }
+        thread(isDaemon = true, name = "test-mcp") { task.run() }
+        try {
+            feed.send(INIT.replace("2025-11-25", "2025-06-18"))
+            assertEquals(JsonPrimitive(1), lines.message()["id"])
+            repeat(100) { feed.send("not json") }
+            feed.send(PING)
+            assertEquals(JsonPrimitive(9), lines.message()["id"])
+            // Standard error still takes nothing, and the server exits with 0 all the same.
+            feed.end()
+            assertEquals(0, task.get(WAIT_SECONDS, TimeUnit.SECONDS))
+        } finally {
+            stalled.release.countDown()
+            feed.end()
+        }
     }
 
     @Test

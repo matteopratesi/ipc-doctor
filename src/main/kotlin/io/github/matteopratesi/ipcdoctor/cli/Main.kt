@@ -57,10 +57,11 @@ internal class Host(
 )
 
 /**
- * Thrown by a command whose standard output takes no more bytes, once it has said so on standard
- * error: [run] then returns 2 at once. A flush of standard output would wait as well.
+ * Thrown by a command whose standard output failed or takes no more bytes, once it has said so on
+ * standard error: [run] then returns 2 at once, with no line of its own. A flush of standard output
+ * could wait as well.
  */
-internal class OutputBlocked : RuntimeException()
+internal class OutputLost : RuntimeException()
 
 /** Runs the command line [args] and returns the exit status. Writes only to [out] and [err]. */
 internal fun run(args: Array<String>, out: PrintStream, err: PrintStream, host: Host = Host()): Int {
@@ -83,7 +84,7 @@ internal fun run(args: Array<String>, out: PrintStream, err: PrintStream, host: 
     } catch (e: ProgramResult) {
         // Thrown only by the commands, with the status they mean.
         e.statusCode
-    } catch (ignored: OutputBlocked) {
+    } catch (ignored: OutputLost) {
         return EXIT_ERROR
     } catch (e: CliktError) {
         // Clikt answers a missing command with the help and status 0: here it is a usage error.

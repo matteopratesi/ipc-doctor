@@ -31,6 +31,8 @@ import java.io.IOException
 import java.io.OutputStream
 import java.io.PrintStream
 import java.nio.file.Path
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
 /**
@@ -84,26 +86,28 @@ internal class McpCommand(private val out: PrintStream, private val host: Host) 
             live.close()
         }
         val info = ServerInfo(PROGRAM, TITLE, VERSION)
-        // A message waits for standard output as long as a sample waits for the target.
-        val outputWait = TimeUnit.SECONDS.toNanos(transport.timeoutSeconds().toLong())
-        val server = McpServer(host.input, Checked(out, gate), { check(live) }, info, outputWait) { line ->
-            echo("$PROGRAM: $line", err = true)
+        // A message waits for standard output as long as a sample waits for the target, and so do
+        // the lines for standard error at the exit.
+        val limit = TimeUnit.SECONDS.toNanos(transport.timeoutSeconds().toLong())
+        val diagnostics = Diagnostics(limit) { line -> echo(line, err = true) }
+        val server = McpServer(host.input, Checked(out, gate), { check(live) }, info, limit) { line ->
+            diagnostics.line("$PROGRAM: $line")
         }
-        val status = when (server.serve()) {
-            Ended.INPUT_CLOSED -> EXIT_OK
-            Ended.INPUT_FAILED -> {
-                echo("$PROGRAM: cannot read standard input", err = true)
-                EXIT_ERROR
-            }
-            // The line on standard error is that of run.
-            Ended.OUTPUT_FAILED -> EXIT_ERROR
+        val ended = server.serve()
+        val reason = when (ended) {
+            Ended.INPUT_CLOSED -> null
+            Ended.INPUT_FAILED -> "cannot read standard input"
+            Ended.OUTPUT_FAILED -> "cannot write to standard output"
             // The check in progress is interrupted, which stops its child.
-            Ended.OUTPUT_BLOCKED -> {
-                echo("$PROGRAM: standard output blocked", err = true)
-                throw OutputBlocked()
-            }
+            Ended.OUTPUT_BLOCKED -> "standard output blocked"
         }
-        throw ProgramResult(status)
+        reason?.let { diagnostics.line("$PROGRAM: $it") }
+        diagnostics.close()
+        throw when (ended) {
+            Ended.INPUT_CLOSED -> ProgramResult(EXIT_OK)
+            Ended.INPUT_FAILED -> ProgramResult(EXIT_ERROR)
+            Ended.OUTPUT_FAILED, Ended.OUTPUT_BLOCKED -> OutputLost()
+        }
     }
 
     // What check does with the same options: the captures read again, or a new transport, closed
@@ -150,6 +154,37 @@ private class Live {
             closed = true
             current
         }?.close()
+    }
+}
+
+/**
+ * The lines for standard error, written by a thread of their own: a client that reads no
+ * standard error cannot hold the thread that serves, nor the exit for longer than [waitNanos].
+ * They are only diagnostics: once [QUEUE] lines wait, a new one drops the oldest.
+ */
+private class Diagnostics(private val waitNanos: Long, private val write: (String) -> Unit) {
+    // A single thread, which writes the lines in their order. A write to standard error cannot be
+    // stopped: the JVM does not wait for this thread.
+    private val writer = ThreadPoolExecutor(
+        1,
+        1,
+        0,
+        TimeUnit.NANOSECONDS,
+        ArrayBlockingQueue(QUEUE),
+        { task -> Thread(task, "mcp-stderr").apply { isDaemon = true } },
+        ThreadPoolExecutor.DiscardOldestPolicy(),
+    )
+
+    fun line(text: String) = writer.execute { write(text) }
+
+    /** Waits within [waitNanos] for the lines to be written. Called once, after the last line. */
+    fun close() {
+        writer.shutdown()
+        writer.awaitTermination(waitNanos, TimeUnit.NANOSECONDS)
+    }
+
+    private companion object {
+        const val QUEUE = 8
     }
 }
 

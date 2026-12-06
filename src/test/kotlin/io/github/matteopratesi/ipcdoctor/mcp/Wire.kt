@@ -95,6 +95,17 @@ internal class Lines : OutputStream() {
     }
 }
 
+/** An output that takes no byte until [release] is counted down. */
+internal class Stalled : OutputStream() {
+    val release = CountDownLatch(1)
+
+    override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+
+    override fun write(b: ByteArray, off: Int, len: Int) {
+        check(release.await(WAIT_SECONDS, TimeUnit.SECONDS)) { "the output was not released" }
+    }
+}
+
 /**
  * Checks that [output] is lines of printable ASCII, each ending with '\n' and each a JSON object
  * with "jsonrpc":"2.0". Returns them.
