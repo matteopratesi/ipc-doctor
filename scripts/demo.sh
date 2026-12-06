@@ -17,6 +17,9 @@ PAGE_TRIES=100
 PAGE_PAUSE=0.2
 STOP_TRIES=100
 STOP_PAUSE=0.2
+# Seconds after which a probe of the target is stopped, unless IPCD_SSH_TIMEOUT
+# is lower: a probe that does not end counts as a failed try.
+PROBE_TIMEOUT=10
 
 usage() {
   echo "usage: ${0##*/} [--dry-run] [--short] [--http-port <n>]"
@@ -98,11 +101,13 @@ port_answers() {
   timeout 5 bash -c 'exec 3<>"/dev/tcp/127.0.0.1/$1"' _ "$port" 2>/dev/null
 }
 
-# sshd may not answer yet on a target that has just started.
+# sshd may not answer yet on a target that has just started. Each try has a
+# short limit of its own, so that a target that never answers is given up
+# within a few minutes.
 wait_for_target() {
-  local i
+  local i limit=$((IPCD_SSH_TIMEOUT < PROBE_TIMEOUT ? IPCD_SSH_TIMEOUT : PROBE_TIMEOUT))
   for ((i = 1; i <= TARGET_TRIES; i++)); do
-    if ipcd_ssh true </dev/null 2>/dev/null; then
+    if IPCD_SSH_TIMEOUT=$limit ipcd_ssh true </dev/null 2>/dev/null; then
       return 0
     fi
     if ((i == 1)); then
