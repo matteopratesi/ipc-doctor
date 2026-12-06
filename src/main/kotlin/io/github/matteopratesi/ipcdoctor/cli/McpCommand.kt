@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: Apache-2.0
+package io.github.matteopratesi.ipcdoctor.cli
+
+import com.github.ajalt.clikt.core.Context
+import com.github.ajalt.clikt.core.CoreCliktCommand
+import com.github.ajalt.clikt.core.ProgramResult
+import com.github.ajalt.clikt.core.UsageError
+import com.github.ajalt.clikt.output.HelpFormatter
+import com.github.ajalt.clikt.parameters.arguments.argument
+import com.github.ajalt.clikt.parameters.arguments.convert
+import com.github.ajalt.clikt.parameters.arguments.optional
+import com.github.ajalt.clikt.parameters.groups.provideDelegate
+import com.github.ajalt.clikt.parameters.options.multiple
+import com.github.ajalt.clikt.parameters.options.option
+import com.github.ajalt.clikt.parameters.types.int
+import com.github.ajalt.clikt.parameters.types.restrictTo
+import io.github.matteopratesi.ipcdoctor.cli.CheckSource.DEFAULT_INTERVAL_MS
+import io.github.matteopratesi.ipcdoctor.cli.CheckSource.DEFAULT_SAMPLES
+import io.github.matteopratesi.ipcdoctor.cli.CheckSource.MAX_DIRS
+import io.github.matteopratesi.ipcdoctor.cli.CheckSource.MAX_INTERVAL_MS
+import io.github.matteopratesi.ipcdoctor.cli.CheckSource.MAX_SAMPLES
+import io.github.matteopratesi.ipcdoctor.collect.CaptureDirSource
+import io.github.matteopratesi.ipcdoctor.collect.SshCommand
+import io.github.matteopratesi.ipcdoctor.collect.Transport
+import io.github.matteopratesi.ipcdoctor.collect.runCheck
+import io.github.matteopratesi.ipcdoctor.graph.Report
+import io.github.matteopratesi.ipcdoctor.mcp.Ended
+import io.github.matteopratesi.ipcdoctor.mcp.McpServer
+import io.github.matteopratesi.ipcdoctor.mcp.ServerInfo
+import java.io.IOException
+import java.io.OutputStream
+import java.io.PrintStream
+import java.nio.file.Path
+
+/**
+ * `ipcdoctor mcp`: serves the check to a Model Context Protocol client on standard input and
+ * output. The source and the options are those of check, fixed on the command line: a call of
+ * the tool runs the check on them, and nothing in a request reaches a path, the command line of
+ * ssh or the command for the target. Standard output carries only the messages of the protocol.
+ * Never exits with 1: a deadlock found is in the result of a call.
+ */
+internal class McpCommand(private val out: PrintStream, private val host: Host) : CoreCliktCommand(name = "mcp") {
+    private val destination: String? by argument(
+        "destination",
+        help = "Target for ssh, as [user@]host",
+    ).convert { value -> SshCommand.destinationProblem(value)?.let { fail(it) } ?: value }.optional()
+
+    private val from: List<Path> by option(
+        "--from",
+        metavar = "<dir>",
+        help = "Capture directory, one per sample, at most $MAX_DIRS. A cycle must be in all of them",
+    ).path().multiple()
+
+    private val transport by TransportOptions()
+
+    private val samples: Int? by option(
+        "--samples",
+        metavar = "<n>",
+        help = "Samples to take from the target. A cycle must be in all of them. Default $DEFAULT_SAMPLES",
+    ).int().restrictTo(1, MAX_SAMPLES)
+
+    private val intervalMs: Int? by option(
+        "--interval-ms",
+        metavar = "<n>",
+        help = "Milliseconds between two samples. Default $DEFAULT_INTERVAL_MS",
+    ).int().restrictTo(0, MAX_INTERVAL_MS)
+
+    override fun help(context: Context): String =
+        "Serves the check to a Model Context Protocol client on standard input and output."
+
+    override fun allHelpParams(): List<HelpFormatter.ParameterHelp> = spacedShortOptions(super.allHelpParams())
+
+    override fun run() {
+        // With the context of this command, the usage printed is that of mcp.
+        CheckSource.problem(from.size, destination != null, transport, samples != null || intervalMs != null)
+            ?.let { throw UsageError(it).apply { context = currentContext } }
+        val gate = ShutdownGate()
+        val live = Live()
+        // A single hook for every call: once the JVM shuts down, no write starts, then the child in
+        // progress is stopped, and no other starts.
+        host.onShutdown {
+            gate.close()
+            live.close()
+        }
+        val info = ServerInfo(PROGRAM, TITLE, VERSION)
+        val server = McpServer(host.input, Checked(out, gate), { check(live) }, info) { line ->
+            echo("$PROGRAM: $line", err = true)
+        }
+        val status = when (server.serve()) {
+            Ended.INPUT_CLOSED -> EXIT_OK
+            Ended.INPUT_FAILED -> {
+                echo("$PROGRAM: cannot read standard input", err = true)
+                EXIT_ERROR
+            }
+            // The line on standard error is that of run.
+            Ended.OUTPUT_FAILED -> EXIT_ERROR
+        }
+        throw ProgramResult(status)
+    }
+
+    // What check does with the same options: the captures read again, or a new transport, closed
+    // at the end. Takes no value of a request.
+    private fun check(live: Live): Report {
+        if (from.isNotEmpty()) return runCheck(CaptureDirSource(from), from.size, 0) {}
+        val target = transport.transport(host.sshProgram, destination)
+        try {
+            // Once the JVM shuts down, a closed transport starts no child.
+            if (!live.open(target)) target.close()
+            val interval = (intervalMs ?: DEFAULT_INTERVAL_MS).toLong()
+            return runCheck(transport.collector(target), samples ?: DEFAULT_SAMPLES, interval, host.pause)
+        } finally {
+            live.close(target)
+            target.close()
+        }
+    }
+
+    private companion object {
+        const val TITLE = "IPC Doctor"
+    }
+}
+
+/** The transport of the check in progress, for the shutdown hook. */
+private class Live {
+    private var closed = false
+    private var current: Transport? = null
+
+    /** False once the JVM shuts down: [target] is then not to start anything. */
+    @Synchronized
+    fun open(target: Transport): Boolean {
+        if (!closed) current = target
+        return !closed
+    }
+
+    @Synchronized
+    fun close(target: Transport) {
+        if (current === target) current = null
+    }
+
+    /** From the shutdown hook: closes the transport in progress, and any later one. */
+    fun close() {
+        synchronized(this) {
+            closed = true
+            current
+        }?.close()
+    }
+}
+
+/**
+ * Standard output for the server: each write reaches [out] whole, unless the JVM is shutting
+ * down. Throws an IOException once [out] has failed: a PrintStream does not.
+ */
+private class Checked(private val out: PrintStream, private val gate: ShutdownGate) : OutputStream() {
+    override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+
+    override fun write(b: ByteArray, off: Int, len: Int) {
+        gate.write { out.write(b, off, len) }
+        failed()
+    }
+
+    override fun flush() {
+        gate.write { out.flush() }
+        failed()
+    }
+
+    // checkError also flushes.
+    private fun failed() {
+        if (out.checkError()) throw IOException("cannot write to standard output")
+    }
+}

@@ -54,6 +54,7 @@ tasks.test {
         inputs.files(rawSamples).withPropertyName("rawSampleFiles").withPathSensitivity(PathSensitivity.RELATIVE)
     }
     systemProperty("ipcd.testdata", testdata.asFile.path)
+    systemProperty("ipcd.version", version.toString())
     systemProperty("java.io.tmpdir", scratch.get().asFile.path)
     doFirst { scratch.get().asFile.mkdirs() }
     testLogging { events("failed", "skipped") }
