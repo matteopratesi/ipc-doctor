@@ -203,6 +203,7 @@ internal class ViewGraph private constructor(private val analysis: Analysis, rep
     private val index = ThreadIndex(analysis.snapshot)
     private val involved = Involved(analysis)
     private val roles = Roles(report)
+    private val ends = EdgeEnds(index)
     private val waits = HashMap<Long, BlockedWait>()
     private val drawable = BooleanArray(index.processes.size) { drawable(index.processes[it]) }
     private val idleProcess = BooleanArray(index.processes.size) {
@@ -313,9 +314,7 @@ internal class ViewGraph private constructor(private val analysis: Analysis, rep
 
     private fun edge(wait: BlockedWait, target: String): EdgeView {
         val role = roles.of(wait.pid, wait.tid)
-        val client = index.process(wait.pid)?.let { index.processes[it] }
-        val server = wait.on?.pid?.let(index::process)?.let { index.processes[it] }
-        val detail = ViewDetail.edge(wait, role, client, server)
+        val detail = ViewDetail.edge(wait, role, ends)
         val data = EdgeData("w-${wait.pid}-${wait.tid}-$target", id(wait), target, Labels.edge(wait), detail)
         return EdgeView(data, Classes.edge(wait, role))
     }

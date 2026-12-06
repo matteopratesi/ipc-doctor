@@ -501,6 +501,28 @@ class ViewModelTest {
         assertTrue(list.count { it in MARKS } <= 1, "$what: $classes")
     }
 
+    @Test
+    fun connectionsOfAnEdge() {
+        // demo-client gets eleven more connections to audio-srv, each after one to procnto: the edge
+        // lists the first eight in the order of the capture, then the count of the others.
+        val raw = CaptureDir.read(Path.of(TESTDATA, "msg-deadlock"))
+        val fds = (raw.fds as RawSource.Text).text
+        val extra = (3..13).joinToString("") { "${fdLine(it, 1, "procnto")}${fdLine(it + 20, 6508566, "audio-srv")}" }
+        val at = fds.indexOf("\n 6783001 ") + 1
+        val more = raw.copy(fds = RawSource.Text(fds.substring(0, at) + extra + fds.substring(at)))
+        val detail = edge(Views(1).add(SnapshotBuilder.build(more)), "w-6541336-1-p-6508566").data.detail
+        val connections = (listOf(1) + (23..29)).map { "${it}s <audio-srv>:1" } + "and 4 more"
+        assertEquals(connections.map { listOf("Connection", it) }, detail.filter { it[0] == "Connection" })
+        assertEquals(listOf("Channel flags", "0000004a"), detail[5])
+        // The edges of the scenario as they were.
+        val before = edge(Views(1).add(capture("msg-deadlock")), "w-6541336-1-p-6508566").data.detail
+        assertEquals(before.filter { it[0] != "Connection" }, detail.filter { it[0] != "Connection" })
+    }
+
+    // A line of pidin fds for a side-channel connection of [fd] to [server].
+    private fun fdLine(fd: Int, server: Int, name: String): String =
+        "\t${"$fd".padStart(FD_WIDTH)}s ${"$server".padStart(PID_WIDTH)} <$name>:1\n"
+
     private fun active(state: ViewState): List<String> =
         state.graph.nodes.filter { "idle" !in classes(it.classes) }.map { it.data.id }
 
@@ -542,6 +564,8 @@ class ViewModelTest {
         const val DAMAGED = 300
         const val BYTE_VALUES = 256
         const val MAX_JSON = 4 * 1024 * 1024
+        const val FD_WIDTH = 4
+        const val PID_WIDTH = 7
 
         // The first 16 hex digits of the SHA-256 of nothing.
         const val EMPTY_KEY = "e3b0c44298fc1c14"

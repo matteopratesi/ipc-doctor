@@ -4,8 +4,10 @@ package io.github.matteopratesi.ipcdoctor.web
 import io.github.matteopratesi.ipcdoctor.graph.BlockedWait
 import io.github.matteopratesi.ipcdoctor.graph.Names
 import io.github.matteopratesi.ipcdoctor.graph.Target
+import io.github.matteopratesi.ipcdoctor.graph.ThreadIndex
 import io.github.matteopratesi.ipcdoctor.graph.ThreadLine
 import io.github.matteopratesi.ipcdoctor.model.ChannelInfo
+import io.github.matteopratesi.ipcdoctor.model.Connection
 import io.github.matteopratesi.ipcdoctor.model.ProcessInfo
 import io.github.matteopratesi.ipcdoctor.model.ThreadInfo
 import io.github.matteopratesi.ipcdoctor.model.ThreadState
@@ -45,8 +47,8 @@ internal object ViewDetail {
         return capped(head.asSequence() + channels + lines, head.size + process.channels.size + threads.size)
     }
 
-    /** [client]: the process of the waiting thread; [server]: the process the wait is on. */
-    fun edge(wait: BlockedWait, role: Role?, client: ProcessInfo?, server: ProcessInfo?): List<List<String>> {
+    /** [ends]: the channels and connections of the processes of the sample. */
+    fun edge(wait: BlockedWait, role: Role?, ends: EdgeEnds): List<List<String>> {
         val on = wait.on
         val rows = listOfNotNull(
             row("Wait", wait.state),
@@ -54,9 +56,9 @@ internal object ViewDetail {
             on?.let(EdgeRows::to)?.let { row("To", it) },
             on?.chid?.let { row("Channel", "$it") },
             on?.let(EdgeRows::queues)?.let { row("Queues", it) },
-            EdgeRows.flags(server, on?.chid)?.let { row("Channel flags", it) },
+            ends.flags(wait)?.let { row("Channel flags", it) },
             on?.mutex?.let { row("Mutex", it) },
-        ) + EdgeRows.connections(wait, client).map { row("Connection", it) } +
+        ) + ends.connections(wait).map { row("Connection", it) } +
             listOfNotNull(result(role, wait, wait.state)?.let { row("Result", it) })
         return capped(rows.asSequence(), rows.size)
     }
@@ -97,8 +99,6 @@ internal object ViewDetail {
 
 /** The rows of an edge that come from what the wait is on. */
 private object EdgeRows {
-    const val MAX_CONNECTIONS = 8
-
     // The server, or the owner of the mutex, or the joined thread.
     fun to(on: Target): String? {
         val process = Names.of(on.process, on.pid)
@@ -111,17 +111,60 @@ private object EdgeRows {
     } else {
         null
     }
+}
 
-    fun flags(server: ProcessInfo?, chid: Int?): String? =
-        chid?.let { c -> server?.channels?.firstOrNull { it.chid == c } }?.let { ViewDetail.hex(it.flags) }
+/**
+ * The channels and the connections of the processes of [index], for the rows of the edges of one
+ * sample. Each process is read at most once, the first time an edge asks for it, and only its
+ * connections to each server are kept, at most [MAX_CONNECTIONS] in the order of the capture, with
+ * the count of the others: the work grows with the size of the snapshot, not with the edges.
+ */
+internal class EdgeEnds(private val index: ThreadIndex) {
+    private val channels = HashMap<Int, Map<Int, ChannelInfo>>()
+    private val connections = HashMap<Int, Map<Int, Shown>>()
 
-    // The connections of the client to the server of a SEND or a REPLY, from pidin fds: "<fd>[s] <raw>".
-    fun connections(wait: BlockedWait, client: ProcessInfo?): List<String> {
+    /** The flags of the channel of a wait on a known chid, as eight hex digits. */
+    fun flags(wait: BlockedWait): String? {
+        val pid = wait.on?.pid ?: return null
+        val chid = wait.on.chid ?: return null
+        return channels.getOrPut(pid) { channelsOf(pid) }[chid]?.let { ViewDetail.hex(it.flags) }
+    }
+
+    /** The connections of the client to the server of a SEND or a REPLY, from pidin fds: `<fd>[s] <raw>`. */
+    fun connections(wait: BlockedWait): List<String> {
         val pid = wait.on?.pid
         val message = wait.state == ThreadState.SEND || wait.state == ThreadState.REPLY
-        if (!message || pid == null || client == null) return emptyList()
-        val all = client.connections.filter { it.serverPid == pid }
-        val shown = all.take(MAX_CONNECTIONS).map { "${it.fd.id}${if (it.fd.side) "s" else ""} ${it.raw}" }
-        return if (all.size > MAX_CONNECTIONS) shown + "and ${all.size - MAX_CONNECTIONS} more" else shown
+        if (!message || pid == null) return emptyList()
+        val shown = connections.getOrPut(wait.pid) { connectionsOf(wait.pid) }[pid] ?: return emptyList()
+        val lines = shown.first.map { "${it.fd.id}${if (it.fd.side) "s" else ""} ${it.raw}" }
+        return if (shown.more > 0) lines + "and ${shown.more} more" else lines
+    }
+
+    // The first channel with each chid.
+    private fun channelsOf(pid: Int): Map<Int, ChannelInfo> {
+        val byChid = HashMap<Int, ChannelInfo>()
+        process(pid)?.channels?.forEach { byChid.putIfAbsent(it.chid, it) }
+        return byChid
+    }
+
+    private fun connectionsOf(pid: Int): Map<Int, Shown> {
+        val byServer = HashMap<Int, Shown>()
+        process(pid)?.connections?.forEach { byServer.getOrPut(it.serverPid, ::Shown).add(it) }
+        return byServer
+    }
+
+    private fun process(pid: Int): ProcessInfo? = index.process(pid)?.let { index.processes[it] }
+
+    private class Shown {
+        val first = ArrayList<Connection>()
+        var more = 0
+
+        fun add(connection: Connection) {
+            if (first.size < MAX_CONNECTIONS) first += connection else more++
+        }
+    }
+
+    companion object {
+        const val MAX_CONNECTIONS = 8
     }
 }
