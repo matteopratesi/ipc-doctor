@@ -20,7 +20,7 @@ The servers register their names with `name_attach()`. They appear in `/dev/name
   - `--mode fixed`, the default, answers at once.
   - `--mode buggy` asks `audio-srv` for its capabilities before it answers a hi-res request. It connects to `audio-srv` at startup, so `audio-srv` must be running.
   - `--delay-ms N`: waits N milliseconds before each answer, 0 to 3600000.
-- `demo-client`: `play` and `play-hires` send one request and print the rate. `loop` sends `play` once per second until an error.
+- `demo-client`: `play` and `play-hires` send one request and print the rate. `loop` sends `play` over and over, with a pause between two requests, until an error.
 - `mutex-demo`: two threads lock two mutexes in opposite order. `main` waits in `pthread_join()`. One thread name is 30 characters long, to show how `pidin` cuts it.
 
 Each program logs to stderr. `scripts/scenario.sh` writes the logs to `<program>.log` in `IPCD_REMOTE_DIR`.
