@@ -47,8 +47,11 @@ How the deadlocks form:
 ./scripts/scenario.sh <scenario>    # stops the previous scenario, starts this one
 ./scripts/scenario.sh status        # prints the demo threads
 ./scripts/scenario.sh stop
+./scripts/demo.sh                   # the whole demo, one step at each Enter
 ```
 
 `scenario.sh <scenario>` waits for the state in the table, then prints the demo threads. It fails if the state is not reached. `stop` sends SIGTERM, then SIGKILL, to `config-srv`, `audio-srv`, `demo-client` and `mutex-demo`, in this order.
 
 A thread REPLY-blocked on these servers ignores signals until the server replies or exits, so the order matters. If `stop` reports a process still running, restart the target. The programs in `IPCD_REMOTE_DIR` stay if that directory is on disk: `/tmp` is, on an image built by `mkqnximage`.
+
+`demo.sh` runs `ok-idle`, `watch`, `demo-client play`, `slow-chain`, `msg-deadlock`, `check` and `mixed-deadlock`, then stops the scenario and its `watch`, also on an error or a signal. `--dry-run` prints the steps and runs nothing, `--short` leaves out `slow-chain` and `mixed-deadlock`, `--http-port <n>` sets the port of the page, 8787 by default.
