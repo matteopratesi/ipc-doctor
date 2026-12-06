@@ -483,14 +483,19 @@ build/install/ipcdoctor/bin/ipcdoctor watch --ssh-command "$IPCD_SSH"
 http://127.0.0.1:8787/
 ```
 
-Open the address in a browser. In another terminal, go to the repository, export `IPCD_SSH` as in step 2, and start the two scenarios one after the other:
+Open the address in a browser. In another terminal, go to the repository, export `IPCD_SSH` as in step 2, and start `ok-idle`:
 
 ```bash
 ./scripts/scenario.sh ok-idle
+```
+
+The strip at the top of the page is green, `OK: no deadlock`. Now keep the page in view and start the deadlock:
+
+```bash
 ./scripts/scenario.sh msg-deadlock
 ```
 
-With `ok-idle` the strip at the top of the page is green, `OK: no deadlock`. With `msg-deadlock` it turns amber, `Possible deadlock`, then red, `DEADLOCK`, once the cycle is in two samples in a row. The cycle has thick red arrows, demo-client a thin dashed red one. A click on the title of the cycle, in the panel, selects its threads. Ctrl-C in the first terminal stops `watch`.
+The strip turns amber, `Possible deadlock`, for one sample only, then red, `DEADLOCK`, once the cycle is in two samples in a row. The cycle has thick red arrows, demo-client a thin dashed red one. A click on the title of the cycle, in the panel, selects its threads. Ctrl-C in the first terminal stops `watch`.
 
 ## 11. Fix the design
 
