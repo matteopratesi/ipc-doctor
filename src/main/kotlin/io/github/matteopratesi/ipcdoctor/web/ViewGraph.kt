@@ -205,6 +205,12 @@ internal class ViewGraph private constructor(private val analysis: Analysis, rep
     private val roles = Roles(report)
     private val ends = EdgeEnds(index)
     private val waits = HashMap<Long, BlockedWait>()
+
+    // The threads in a cycle of their own, as the analysis finds them. For a SEND, rule 12 of
+    // docs/MODEL.md: the only thread of a process sends to it.
+    private val alone = analysis.cycles.mapNotNullTo(HashSet()) { cycle ->
+        cycle.threads.singleOrNull()?.let { ThreadIndex.key(it.pid, it.tid) }
+    }
     private val drawable = BooleanArray(index.processes.size) { drawable(index.processes[it]) }
     private val idleProcess = BooleanArray(index.processes.size) {
         index.processes[it].pid.let { pid -> pid !in involved.processes && !drawn.process(pid) }
@@ -301,14 +307,16 @@ internal class ViewGraph private constructor(private val analysis: Analysis, rep
         return NodeView(data, classes, placed.active.at[id], placed.all.at.getValue(id))
     }
 
-    // The id of the node a wait points to, or null if it does not point to a node.
+    // The id of the node a wait points to, or null if it does not point to a node. A SEND or a
+    // REPLY to its own process points to its box, as for another process, unless the thread is a
+    // cycle of its own: then to the thread itself.
     private fun target(wait: BlockedWait): String? {
         val on = wait.on ?: return null
         val pid = on.pid ?: return null
         return when (wait.state) {
             ThreadState.MUTEX -> on.tid?.let { threadId(pid, it) }
             ThreadState.JOIN -> on.tid?.let { threadId(wait.pid, it) }
-            else -> if (pid == wait.pid) id(wait) else processId(pid)
+            else -> if (pid == wait.pid && ThreadIndex.key(wait.pid, wait.tid) in alone) id(wait) else processId(pid)
         }
     }
 

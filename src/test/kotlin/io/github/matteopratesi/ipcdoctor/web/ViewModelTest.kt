@@ -233,12 +233,40 @@ class ViewModelTest {
     }
 
     @Test
-    fun waitOnItsOwnProcessIsALoop() {
-        val state = Views(1).add(snapshot(process(10, "a", send(1, 10, chid = 1))))
-        assertEquals(Status.DEADLOCK, state.status)
-        val loop = state.graph.edges.single()
+    fun waitOnItsOwnProcess() {
+        // The only thread sends to its own channel: a cycle of its own, drawn as a loop.
+        val alone = Views(1).add(snapshot(process(10, "a", send(1, 10, chid = 1))))
+        assertEquals(Status.DEADLOCK, alone.status)
+        val loop = alone.graph.edges.single()
         assertEquals(EdgeData("w-10-1-t-10-1", "t-10-1", "t-10-1", "SEND ch 1", loop.data.detail), loop.data)
         assertEquals("send deadlock", loop.classes)
+        // Other threads of the process are blocked: the wait is on them, as on another process.
+        val views = Views(2)
+        val cycle = snapshot(process(10, "a", send(1, 10, chid = 1), mutex(2, 10, 1)))
+        for (mark in listOf("unconfirmed", "deadlock")) {
+            val state = views.add(cycle)
+            val edges = state.graph.edges.associate { it.data.id to it.classes }
+            assertEquals(mapOf("w-10-1-p-10" to "send $mark", "w-10-2-t-10-1" to "mutex $mark"), edges)
+            val send = edge(state, "w-10-1-p-10").data
+            assertEquals(listOf("t-10-1", "p-10"), listOf(send.source, send.target))
+            assertEquals(listOf("t-10-1", "t-10-2"), state.cycles.single().members)
+            assertInvariants(state, mark)
+        }
+        // Open waits on the own process: to its box.
+        val open = listOf(
+            // No other thread is blocked.
+            snapshot(process(10, "a", reply(1, 10))) to "reply open",
+            // A thread of the process is running.
+            snapshot(process(10, "a", send(1, 10), other(2, "RUNNING"))) to "send open",
+            // The other thread waits for a server that is running: resolver-live.
+            snapshot(process(10, "a", send(1, 10), reply(2, 20)), process(20, "b", other(1, "RUNNING"))) to
+                "send open",
+        )
+        for ((snapshot, classes) in open) {
+            val state = Views(1).add(snapshot)
+            assertEquals(classes, edge(state, "w-10-1-p-10").classes)
+            assertInvariants(state, classes)
+        }
     }
 
     @Test
