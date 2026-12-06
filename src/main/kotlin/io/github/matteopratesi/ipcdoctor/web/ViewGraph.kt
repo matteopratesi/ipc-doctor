@@ -104,7 +104,10 @@ internal class Drawn private constructor(private val processes: Set<Int>, privat
     }
 }
 
-/** The classes of an element: its kind, then one of deadlock, victim, unconfirmed and open, then the others. */
+/**
+ * The classes of an element: its kind, then one of deadlock, victim, unconfirmed and open, or victim
+ * and unconfirmed for a thread behind an unconfirmed cycle, then the others.
+ */
 internal object Classes {
     fun thread(role: Role?, wait: BlockedWait?, state: String, idle: Boolean): String = listOfNotNull(
         "thread",
@@ -116,12 +119,15 @@ internal object Classes {
     fun edge(wait: BlockedWait, role: Role?): String =
         listOfNotNull(wait.state.lowercase(), mark(role, wait)).joinToString(" ")
 
-    /** For a process: deadlock, then unconfirmed, then victim, from the roles of its threads. */
+    /**
+     * For a process, from the roles of its threads: deadlock with a thread in a confirmed cycle, then
+     * unconfirmed with one in another cycle, then victim with one behind a cycle.
+     */
     fun process(roles: Collection<Role>, partial: Boolean, idle: Boolean): String {
         val mark = when {
             Role.CYCLE in roles -> "deadlock"
-            Role.UNCONFIRMED_CYCLE in roles || Role.UNCONFIRMED_VICTIM in roles -> "unconfirmed"
-            Role.VICTIM in roles -> "victim"
+            Role.UNCONFIRMED_CYCLE in roles -> "unconfirmed"
+            Role.VICTIM in roles || Role.UNCONFIRMED_VICTIM in roles -> "victim"
             else -> null
         }
         return listOfNotNull("process", mark, "partial".takeIf { partial }, "idle".takeIf { idle }).joinToString(" ")
@@ -130,7 +136,8 @@ internal object Classes {
     private fun mark(role: Role?, wait: BlockedWait?): String? = when (role) {
         Role.CYCLE -> "deadlock"
         Role.VICTIM -> "victim"
-        Role.UNCONFIRMED_CYCLE, Role.UNCONFIRMED_VICTIM -> "unconfirmed"
+        Role.UNCONFIRMED_CYCLE -> "unconfirmed"
+        Role.UNCONFIRMED_VICTIM -> "victim unconfirmed"
         null -> "open".takeIf { wait?.open != null }
     }
 }

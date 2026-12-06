@@ -180,6 +180,10 @@ main {
   border-top: 2px dashed var(--deadlock);
 }
 
+.swatch.edge-victim-unconfirmed {
+  border-top: 2px dashed var(--pending);
+}
+
 .swatch.edge-open {
   border-top: 2px dashed var(--open);
 }

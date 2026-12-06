@@ -106,6 +106,12 @@
         'border-width': 2,
         'background-color': colour('pending-fill')
       }),
+      // Behind a cycle not confirmed yet: as behind a confirmed one, in amber.
+      rule('node.thread.victim.unconfirmed', {
+        'border-style': 'dashed',
+        'border-width': 1,
+        'background-color': colour('thread')
+      }),
       rule('node.thread.deadlock', {
         'border-color': colour('deadlock'),
         'border-width': 3,
@@ -163,6 +169,7 @@
         rule('edge.victim', { width: 1.5, 'line-style': 'dashed' }),
         tinted('edge.unconfirmed', 'pending'),
         rule('edge.unconfirmed', { width: 3 }),
+        rule('edge.victim.unconfirmed', { width: 1.5, 'line-style': 'dashed' }),
         tinted('edge.deadlock', 'deadlock'),
         rule('edge.deadlock', { width: 5 })
       ]

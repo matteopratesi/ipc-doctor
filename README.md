@@ -313,6 +313,7 @@ The page:
 | In a confirmed cycle | Thick red arrow; thread and box with a red border |
 | In a cycle not confirmed yet | Amber arrow; thread and box with an amber border |
 | Blocked behind a cycle | Thin dashed red arrow; thread with a dashed red border |
+| Blocked behind a cycle not confirmed yet | Thin dashed amber arrow; thread with a dashed amber border |
 | Open wait | Thin dashed grey arrow, with a tint for each type |
 | CONDVAR or SEM: not followed | Thread with a dotted border |
 | Thread list incomplete | Box with a dashed border, `(incomplete)` after its name |

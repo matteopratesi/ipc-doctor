@@ -198,10 +198,14 @@ class ViewModelTest {
         val edges = mapOf(
             "w-6508566-1-p-6524951" to "reply unconfirmed",
             "w-6524951-1-p-6508566" to "send unconfirmed",
-            "w-6541336-1-p-6508566" to "reply unconfirmed",
+            "w-6541336-1-p-6508566" to "reply victim unconfirmed",
         )
         assertEquals(edges, first.graph.edges.associate { it.data.id to it.classes })
-        assertEquals("process unconfirmed", node(first, "p-6541336").classes)
+        // The client is blocked behind the cycle; its box holds no thread of the cycle.
+        assertEquals("thread victim unconfirmed", node(first, "t-6541336-1").classes)
+        assertEquals("process victim", node(first, "p-6541336").classes)
+        for (id in listOf("t-6508566-1", "t-6524951-1")) assertEquals("thread unconfirmed", node(first, id).classes)
+        for (id in listOf("p-6508566", "p-6524951")) assertEquals("process unconfirmed", node(first, id).classes)
         assertTrue(first.graph.nodes.none { "deadlock" in classes(it.classes) })
         assertEquals("Unconfirmed cycle 1, in 1 of 2 samples", first.cycles.single().title)
         assertFalse(first.cycles.single().confirmed)
@@ -210,6 +214,14 @@ class ViewModelTest {
         assertEquals("DEADLOCK: 1 cycle, confirmed in 2 samples", second.headline)
         assertEquals("Cycle 1, in 2 consecutive samples", second.cycles.single().title)
         assertEquals(2L, second.seq)
+        val confirmed = mapOf(
+            "w-6508566-1-p-6524951" to "reply deadlock",
+            "w-6524951-1-p-6508566" to "send deadlock",
+            "w-6541336-1-p-6508566" to "reply victim",
+        )
+        assertEquals(confirmed, second.graph.edges.associate { it.data.id to it.classes })
+        assertEquals("thread victim", node(second, "t-6541336-1").classes)
+        assertEquals("process victim", node(second, "p-6541336").classes)
         // Other classes, the same nodes: the same keys and positions.
         assertEquals(first.graph.layout, second.graph.layout)
         assertEquals(first.graph.nodes.map { it.at to it.atAll }, second.graph.nodes.map { it.at to it.atAll })
@@ -538,13 +550,14 @@ class ViewModelTest {
         for (cycle in state.cycles) assertTrue(cycle.members.all { it in byId }, what)
     }
 
-    // The kind first, then at most one mark, then the others, in a fixed order.
+    // The kind first, then at most one mark, or victim and unconfirmed, then the others, in a fixed order.
     private fun assertClasses(classes: String, what: String) {
         val list = classes(classes)
         assertTrue(list.first() in KINDS, "$what: $classes")
         val order = list.drop(1).map { ORDER.indexOf(it) }
         assertTrue(order.all { it >= 0 } && order == order.sorted() && order.distinct() == order, "$what: $classes")
-        assertTrue(list.count { it in MARKS } <= 1, "$what: $classes")
+        val marks = list.filter { it in MARKS }
+        assertTrue(marks.size <= 1 || marks == listOf("victim", "unconfirmed"), "$what: $classes")
     }
 
     @Test
