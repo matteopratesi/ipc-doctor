@@ -277,7 +277,8 @@
     return items;
   }
 
-  // Selects the threads of a cycle and brings them into view.
+  // Selects the threads of a cycle and brings them into view, with their boxes and their arrows:
+  // the bounding box of a box takes in its title.
   function showMembers(members) {
     const ids = new Set(members);
     const threads = cy.nodes().filter((node) => ids.has(node.id()));
@@ -285,7 +286,7 @@
     threads.select();
     showSelection(null);
     if (threads.nonempty()) {
-      fitTo(threads, 0);
+      fitTo(threads.union(threads.parent()).union(threads.outgoers('edge')), 0);
     }
   }
 
