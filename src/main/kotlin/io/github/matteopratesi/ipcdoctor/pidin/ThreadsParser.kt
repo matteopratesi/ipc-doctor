@@ -117,11 +117,14 @@ object ThreadsParser {
             val text = line.text
             val blocked = PidinText.clean(slice(text, columns.blocked + shift, text.length))
             // pidin pads every line to the header: a shorter one lost its end. With -v it writes a MUTEX
-            // value whole, neither cut nor padded: the length of that line says nothing. A last line
+            // value whole, neither cut nor padded: the length of that line says nothing. Past the header,
+            // which stops at 155 characters, nothing shows where a SEND or REPLY value was cut. A last line
             // without a line end may have lost its end, whatever its length.
             val unpadded = verbose && state == ThreadState.MUTEX
-            val short = !unpadded && !text.endsWith(' ') && (!columns.padded || text.length <= columns.length + shift)
-            val cut = short || !line.terminated
+            val longer = columns.padded && text.length > columns.length + shift
+            val short = !unpadded && !text.endsWith(' ') && !longer
+            val sendOrReply = state == ThreadState.SEND || state == ThreadState.REPLY
+            val cut = short || (longer && sendOrReply) || !line.terminated
             val parsed = BlockedParser.parse(state, PidinText.utf8(blocked), cut, verbose)
             parsed.warning?.let { warnings.add(line, it, blocked) }
             val name = field(text, columns.threadName + shift, columns.state + shift)

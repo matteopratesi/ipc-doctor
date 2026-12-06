@@ -513,6 +513,38 @@ class ThreadsParserTest {
         )
     }
 
+    @Test
+    fun sendOrReplyLineLongerThanTheHeaderMayBeCut() {
+        // With %100B the header stops at 155 characters, and the lines with a value go on past it:
+        // nothing shows where pidin cut a value.
+        fun row(vararg fields: Any) = columns(WIDTHS.dropLast(1) + 100, fields)
+        val lines = listOf(
+            row("pid", "tid", "name", "thread name", "STATE", "Blocked").take(155),
+            row(1, 1, "procnto-smp-instr", "1", "RECEIVE", "1").take(149),
+            row(20869142, 1, "audio-srv", "rx-0", "REPLY", "config-srv(20893719) 2s-1-1s"),
+            row(20893719, 1, "config-srv", "rx-0", "SEND", "audio-srv(20869142) 1s-1-1s"),
+        )
+        assertEquals(listOf(155, 149, 168, 168), lines.map { it.length })
+        val parsed = parse(text(lines), verbose = true)
+        assertEquals(SourceStatus.OK, parsed.status)
+        assertEquals(Wait.OnChannel(1), parsed.thread(1, 1).wait)
+        assertEquals(null, parsed.thread(20869142, 1).wait)
+        assertEquals(null, parsed.thread(20893719, 1).wait)
+        assertEquals(
+            listOf(
+                "threads-v.txt:3: REPLY value may be cut: 'config-srv(20893719) 2s-1-1s'",
+                "threads-v.txt:4: SEND value may be cut: 'audio-srv(20869142) 1s-1-1s'",
+            ),
+            parsed.warnings,
+        )
+        // A 9-digit pid makes the line one character longer than the header: it is not past it.
+        val nine = wide(103260182, 1, "audio-srv", "rx-0", "REPLY", "config-srv(103284759) 2s-1-1s")
+        assertEquals(WIDE_HEADER.length + 1, nine.length)
+        val shifted = parse(text(listOf(WIDE_HEADER, nine)), verbose = true)
+        assertEquals(replyToConfig(103284759), shifted.thread(103260182, 1).wait)
+        assertEquals(emptyList(), shifted.warnings)
+    }
+
     // The source is named as in a capture directory.
     private fun parse(text: String, verbose: Boolean = false) =
         ThreadsParser.parse(text, if (verbose) "threads-v.txt" else "threads.txt", verbose)
