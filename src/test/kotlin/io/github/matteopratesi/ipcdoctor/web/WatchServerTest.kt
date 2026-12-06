@@ -90,8 +90,12 @@ class WatchServerTest {
         assertEquals(OK, request(port, "GET / HTTP/1.1\r\nHost: LocalHost:$port\r\n").status)
         val origin = request(port, "GET /api/state HTTP/1.1\r\n${host(port)}Origin: http://evil.example\r\n")
         assertEquals(FORBIDDEN, origin.status)
-        val same = request(port, "GET /api/state HTTP/1.1\r\n${host(port)}Origin: http://127.0.0.1:$port\r\n")
-        assertEquals(OK, same.status)
+        // The page under one name of the address, asked from a page under the other one: another origin.
+        for ((name, other) in mapOf("127.0.0.1" to "localhost", "localhost" to "127.0.0.1")) {
+            val get = "GET /api/state HTTP/1.1\r\nHost: $name:$port\r\nOrigin: http://"
+            assertEquals(OK, request(port, "$get$name:$port\r\n").status, name)
+            assertEquals(FORBIDDEN, request(port, "$get$other:$port\r\n").status, name)
+        }
         val site = request(port, "GET /api/state HTTP/1.1\r\n${host(port)}Sec-Fetch-Site: cross-site\r\n")
         assertEquals(FORBIDDEN, site.status)
         val page = request(port, "GET / HTTP/1.1\r\n${host(port)}Sec-Fetch-Site: cross-site\r\n")

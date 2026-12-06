@@ -45,24 +45,42 @@ class RequestGuardTest {
 
     @Test
     fun origin() {
-        val cases = listOf(
-            emptyList<String>() to null,
-            listOf("http://127.0.0.1:$PORT") to null,
-            listOf("http://localhost:$PORT") to null,
-            listOf("http://127.0.0.1:${PORT + 1}") to FORBIDDEN,
-            listOf("https://127.0.0.1:$PORT") to FORBIDDEN,
-            listOf("https://localhost:$PORT") to FORBIDDEN,
-            listOf("http://127.0.0.1:$PORT/") to FORBIDDEN,
-            listOf("null") to FORBIDDEN,
-            listOf("") to FORBIDDEN,
-            listOf("http://evil.example") to FORBIDDEN,
-            listOf("http://evil.example:$PORT") to FORBIDDEN,
-            listOf("http://127.0.0.1:$PORT", "http://127.0.0.1:$PORT") to FORBIDDEN,
-            listOf("http://127.0.0.1:$PORT", "http://evil.example") to FORBIDDEN,
+        // None, or http:// and the Host of the request in lowercase: the page under the same name.
+        val numeric = "http://127.0.0.1:$PORT"
+        val named = "http://localhost:$PORT"
+        val allowed = mapOf(
+            "127.0.0.1:$PORT" to numeric,
+            "localhost:$PORT" to named,
+            "LocalHost:$PORT" to named,
+            "LOCALHOST:$PORT" to named,
         )
-        for ((origin, expected) in cases) {
-            for (path in listOf("/", "/api/state")) {
-                assertEquals(expected, refusal(uri = path, origin = origin), "Origin $origin")
+        val refused = listOf(
+            "http://127.0.0.1:${PORT + 1}",
+            "http://localhost:${PORT + 1}",
+            "https://127.0.0.1:$PORT",
+            "https://localhost:$PORT",
+            "http://127.0.0.1:$PORT/",
+            "http://localhost:$PORT/",
+            "http://LocalHost:$PORT",
+            "HTTP://127.0.0.1:$PORT",
+            "http://127.0.0.1",
+            "http://localhost",
+            "null",
+            "",
+            "http://evil.example",
+            "http://evil.example:$PORT",
+        )
+        for ((host, same) in allowed) {
+            // The other name of the address is another origin.
+            val other = if (same == numeric) named else numeric
+            val origins: Map<List<String>, Int?> = listOf(emptyList<String>(), listOf(same)).associateWith { null } +
+                (refused + other).associateWith { FORBIDDEN }.mapKeys { listOf(it.key) } +
+                listOf(listOf(same, same), listOf(same, "http://evil.example")).associateWith { FORBIDDEN }
+            for ((origin, expected) in origins) {
+                for (path in listOf("/", "/api/state")) {
+                    val status = refusal(uri = path, host = listOf(host), origin = origin)
+                    assertEquals(expected, status, "Host $host, Origin $origin, $path")
+                }
             }
         }
     }

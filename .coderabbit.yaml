@@ -62,8 +62,9 @@ reviews:
         server of the JDK, bound to the loopback address only. Review
         strictly that a request is answered only if its Host header is
         127.0.0.1 or localhost with the port in use, that a request with
-        an Origin header of another origin is refused, that only GET is
-        served, that a response body comes only from a fixed table of class
+        an Origin header other than http:// followed by that Host in
+        lowercase is refused, that only GET is served, that a response
+        body comes only from a fixed table of class
         path resources or from the view state, never from a name built
         with request data, that the number of open event streams has a
         fixed limit, that a slow or stalled client never blocks the

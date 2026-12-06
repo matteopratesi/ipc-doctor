@@ -31,11 +31,12 @@ internal object RequestGuard {
     /** The status of the refusal, or null if the request may be served by the server on [port]. */
     fun refusal(request: Request, port: Int): Int? {
         val route = Route.of(request.uri.rawPath)
+        val host = request.host.singleOrNull()?.takeIf { hostAllowed(it, port) }
         return when {
             // An absolute URI, or one with an authority such as //app.js.
             request.uri.isAbsolute || request.uri.rawAuthority != null -> BAD_REQUEST
-            !hostAllowed(request.host, port) -> FORBIDDEN
-            !originAllowed(request.origin, port) -> FORBIDDEN
+            host == null -> FORBIDDEN
+            !originAllowed(request.origin, host) -> FORBIDDEN
             request.method != METHOD -> METHOD_NOT_ALLOWED
             route == null -> NOT_FOUND
             route.resource == null && !fetchSiteAllowed(request.fetchSite) -> FORBIDDEN
@@ -43,18 +44,15 @@ internal object RequestGuard {
         }
     }
 
-    // Exactly one value, the address or localhost with the port: a page that reaches the port
+    // The only value of Host: the address or localhost with the port. A page that reaches the port
     // under another name, as with DNS rebinding, sends that name.
-    private fun hostAllowed(values: List<String>, port: Int): Boolean {
-        val value = values.singleOrNull() ?: return false
-        return value == "127.0.0.1:$port" || ascii(value) && value.lowercase(Locale.ROOT) == "localhost:$port"
-    }
+    private fun hostAllowed(value: String, port: Int): Boolean =
+        value == "127.0.0.1:$port" || ascii(value) && value.lowercase(Locale.ROOT) == "localhost:$port"
 
-    // None, or exactly one value, from the page itself.
-    private fun originAllowed(values: List<String>, port: Int): Boolean {
-        val value = values.singleOrNull()
-        return values.isEmpty() || value == "http://127.0.0.1:$port" || value == "http://localhost:$port"
-    }
+    // None, or exactly one value: the page itself, under the name in [host], as a browser writes
+    // an origin. 127.0.0.1 and localhost are two origins.
+    private fun originAllowed(values: List<String>, host: String): Boolean =
+        values.isEmpty() || values.singleOrNull() == "http://" + host.lowercase(Locale.ROOT)
 
     // None, or exactly one value that says the page itself or the user asked.
     private fun fetchSiteAllowed(values: List<String>): Boolean =
