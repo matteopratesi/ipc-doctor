@@ -23,10 +23,10 @@ internal enum class Ended { INPUT_CLOSED, INPUT_FAILED, OUTPUT_FAILED, OUTPUT_BL
  *
  * @property output for a message to be written and flushed. Past it, the server stops as on a
  *   failed write, and [McpServer.serve] returns [Ended.OUTPUT_BLOCKED].
- * @property check for a check to end, from its start. Past it, the check is interrupted and its
- *   call gets an error result.
- * @property stop for a check interrupted past [check] to end. Past it, the server stops, and
- *   [McpServer.serve] returns [Ended.CHECK_STUCK].
+ * @property check for a check to end, from its start. Past it, a check still running is interrupted
+ *   and its call gets an error result.
+ * @property stop for a check interrupted past [check] to end. Past it, if the check still runs, the
+ *   server stops, and [McpServer.serve] returns [Ended.CHECK_STUCK].
  */
 internal class Waits(val output: Long, val check: Long, val stop: Long)
 
@@ -187,7 +187,9 @@ internal class McpServer(
     }
 
     // On the check thread. Every outcome must reach the loop as a single Done, whatever the check
-    // throws: without it, the call would stay in progress, and no other check could run.
+    // throws: without it, the call would stay in progress, and no other check could run. The end is
+    // marked before the Done is put: the thread that serves may look at the deadlines before it
+    // takes the Done.
     private fun perform(call: Running) {
         val done = try {
             Event.Done(call, CheckTool.text(check()), null)
@@ -197,6 +199,7 @@ internal class McpServer(
         } catch (e: Throwable) {
             Event.Done(call, null, e)
         }
+        call.ended = true
         send(done)
     }
 
@@ -237,11 +240,16 @@ internal class McpServer(
         }
     }
 
-    // The next event. A check past its deadline is interrupted and its call answered with an
-    // error, once; null if it still runs when the wait for its end has passed too.
+    // The next event. A check still running past its deadline is interrupted and its call answered
+    // with an error, once; null if it still runs when the wait for its end has passed too. A check
+    // that has ended has put its Done, or is putting it: its thread waits for nothing but room in
+    // the queue, which this take makes.
     private fun take(): Event? {
         val call = running ?: return events.take()
-        if (System.nanoTime() - call.deadline >= 0) {
+        // The clock first, then the flag: a check seen running still ran at the time read.
+        val now = System.nanoTime()
+        if (call.ended) return events.take()
+        if (now - call.deadline >= 0) {
             if (call.overdue) return null
             overdue(call)
         }
@@ -293,13 +301,21 @@ internal class McpServer(
 
     private fun internalError(e: Throwable?): String = "internal error: " + PidinText.printable(e.toString())
 
-    /** A call whose check runs, with its [deadline] from System.nanoTime. Used only by the thread that serves. */
+    /**
+     * A call whose check runs, with its [deadline] from System.nanoTime. Used only by the thread that
+     * serves, but for [ended].
+     */
     private class Running(val id: JsonPrimitive, val era: Era, var deadline: Long) {
         lateinit var thread: Thread
         var cancelled = false
 
         // Interrupted past Waits.check: [deadline] is then the end of the wait for its end.
         var overdue = false
+
+        // Set by the thread of the check once it has ended, before its Done is put: from then on,
+        // its deadlines do not apply.
+        @Volatile
+        var ended = false
     }
 
     /** A write that did not end within Waits.output. */

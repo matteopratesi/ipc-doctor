@@ -294,6 +294,36 @@ class McpServerTest {
     }
 
     @Test
+    fun checkThatEndsDuringAWrite() {
+        // A check that ends while the server writes the error of its call: once the write ends,
+        // the wait for the end of the check has passed, and the server takes the end of the input
+        // before the end of the check. A check that has ended is not stuck.
+        val check = Stuck()
+        val output = HeldOutput()
+        try {
+            live(check, output, Waits(WAIT_NANOS, 1, 1)).use { server ->
+                server.send(modernCall("2"))
+                output.holding.awaitOrFail("the error was not written")
+                check.interrupted.awaitOrFail("the check was not interrupted")
+                server.feed.end()
+                server.feed.endRead.awaitOrFail("the end of the input was not read")
+                // Each thread ends once its event is on the queue of the server.
+                joinOrFail(server.feed.reader, "the reader of the input did not end")
+                check.release.countDown()
+                joinOrFail(check.thread, "the check did not end")
+                output.release.countDown()
+                assertEquals(Ended.INPUT_CLOSED, server.ended())
+                val texts = output.out.messages().map { it.result().text() }
+                assertEquals(listOf("ERROR: the check did not end within its limit"), texts)
+                assertEquals(1, check.calls.get())
+            }
+        } finally {
+            check.release.countDown()
+            output.release.countDown()
+        }
+    }
+
+    @Test
     fun inputThatFails() {
         val lines = lines(legacy(1, "ping")).toByteArray()
         val failing = object : InputStream() {
@@ -509,13 +539,17 @@ class McpServerTest {
     }
 
     // A check that an interrupt does not end, as a read that does not return: it ends once
-    // released. Counts its calls and its interrupts.
+    // released. Counts its calls and its interrupts, and keeps its thread.
     private class Stuck : () -> Report {
         val release = CountDownLatch(1)
         val interrupted = CountDownLatch(1)
         val calls = AtomicInteger()
 
+        @Volatile
+        var thread: Thread? = null
+
         override fun invoke(): Report {
+            thread = Thread.currentThread()
             calls.incrementAndGet()
             var released = false
             while (!released) {
@@ -530,7 +564,28 @@ class McpServerTest {
         }
     }
 
+    // An output that holds each write until [release], then passes it to [out].
+    private class HeldOutput : OutputStream() {
+        val out = Lines()
+        val holding = CountDownLatch(1)
+        val release = CountDownLatch(1)
+
+        override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            holding.countDown()
+            check(release.await(WAIT_SECONDS, TimeUnit.SECONDS)) { "the output was not released" }
+            out.write(b, off, len)
+        }
+    }
+
     private fun CountDownLatch.awaitOrFail(message: String) = assertTrue(await(WAIT_SECONDS, TimeUnit.SECONDS), message)
+
+    private fun joinOrFail(thread: Thread?, message: String) {
+        val running = thread ?: fail(message)
+        running.join(TimeUnit.SECONDS.toMillis(WAIT_SECONDS))
+        assertFalse(running.isAlive, message)
+    }
 
     private fun JsonObject.result(): JsonObject = this["result"]?.jsonObject ?: fail("no result: $this")
 
