@@ -8,7 +8,7 @@ A sample is the output of three commands on the target:
 
 | Command | Used for |
 |---|---|
-| `pidin -v -F "%a %b %N %h %J %B"` | The waits: each thread with its state and Blocked value |
+| `pidin -v -F "%a %b %N %h %J %60B"` | The waits: each thread with its state and Blocked value |
 | `pidin channels` | The queues of each channel |
 | `pidin fds` | The connections of each process to a server channel |
 
@@ -179,6 +179,7 @@ Why:
 - A victim is likely, not certain: its request could be in the hands of a thread that is not blocked.
 - A RUNNING or READY thread makes every SEND and REPLY to its process open, not a MUTEX or a JOIN: a cycle whose threads keep running, a livelock, is not seen.
 - Without `-v`, that is only with saved captures, the channel of a SEND comes from the queues of the server.
+- `pidin -v` cuts SEND and REPLY values to the Blocked column. A value that fills the column may be cut, and its wait stays open with a warning. With the width of section 8 this takes a process name of 42 characters or more next to an 8-digit pid, with the connections of the demos. In a capture saved with the default width, a REPLY on `config-srv` with an 8-digit pid already fills it.
 - If `pidin` stays blocked on a server in a deadlock, `timeout` on the target may not stop it: the process stays until the server exits. `pidin` did not block in the captures of the demos.
 - A process that reads the command line of the remote shell can forge the marker lines. It can also forge its own state: the tool diagnoses the target, it does not defend against it.
 
@@ -187,12 +188,13 @@ Why:
 For each sample of a live check, one command runs on the target, through `ssh` or the executable of `--ssh-command`:
 
 ```text
-m=IPCD-<nonce>; echo "$m B threads" || exit 1; timeout <r> pidin -v -F "%a %b %N %h %J %B"; r=$?; echo; echo "$m E threads $r" || exit 1; echo "$m B channels" || exit 1; timeout <r> pidin channels; r=$?; echo; echo "$m E channels $r" || exit 1; echo "$m B fds" || exit 1; timeout <r> pidin fds; r=$?; echo; echo "$m E fds $r" || exit 1; echo "$m DONE"
+m=IPCD-<nonce>; echo "$m B threads" || exit 1; timeout <r> pidin -v -F "%a %b %N %h %J %60B"; r=$?; echo; echo "$m E threads $r" || exit 1; echo "$m B channels" || exit 1; timeout <r> pidin channels; r=$?; echo; echo "$m E channels $r" || exit 1; echo "$m B fds" || exit 1; timeout <r> pidin fds; r=$?; echo; echo "$m E fds $r" || exit 1; echo "$m DONE"
 ```
 
 - `<nonce>`: 32 hex digits from a secure random source, new for each sample. A marker is a whole line with the nonce of the sample, in this order. Any other line that starts with that nonce fails the sample.
 - `<r>`: a quarter of the value of `--timeout`, rounded down, and at least 1. The three limits together stay under the limit of the sample on the host, so a `pidin` that hangs is stopped on the target first.
 - With `--no-fds` the `pidin fds` part is left out.
+- `%60B`: Blocked is 28 characters wide by default, and `pidin -v` cuts SEND and REPLY values to it: with an 8-digit pid a REPLY on `config-srv` in the demos fills it, and a value that fills the column may be cut. At 60 the same value fits with a process name of up to 41 characters. Up to 80 `pidin` pads every line to the header, one character more after a 9-digit pid, but a MUTEX line of `-v`, which it writes whole: a shorter line lost its end. From 88 the header stops at 155 characters, shorter than a line with a long value.
 - Only constants, the nonce and `<r>` make the command: no value given by the user is part of it. A destination, `-p`, `-i` and `-o` are arguments of `ssh` of their own.
 - The empty `echo` keeps a last line without a line end apart from the marker. `|| exit 1`: once the session is gone the `echo` fails, and the remote shell starts no other `pidin`.
 

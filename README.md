@@ -111,7 +111,7 @@ The programs and the scenarios are described in [`demo/README.md`](demo/README.m
 | [`demo/mutex-demo.c`](demo/mutex-demo.c): `run_worker()`, `main()` | `pthread_mutex_lock()` through `ipcd_lock()`, [`pthread_join()`](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/p/pthread_join.html) | Threads in MUTEX and in JOIN |
 | [`demo/Makefile`](demo/Makefile), [`scripts/build-demo.sh`](scripts/build-demo.sh) | [`qcc`](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/q/qcc.html) `-Vgcc_ntox86_64` from QNX SDP 8.0 | Builds the demo programs |
 | [`scripts/scenario.sh`](scripts/scenario.sh) | [`pidin`](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/p/pidin.html), [`slay`](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/s/slay.html) | Starts a scenario, waits for its thread states, stops it |
-| [`src/main/kotlin/io/github/matteopratesi/ipcdoctor/collect/RemoteScript.kt`](src/main/kotlin/io/github/matteopratesi/ipcdoctor/collect/RemoteScript.kt): `RemoteScript.build()` | `pidin -v -F "%a %b %N %h %J %B"`, `pidin channels`, `pidin fds`, each under `timeout` | The only commands the tool runs on the target |
+| [`src/main/kotlin/io/github/matteopratesi/ipcdoctor/collect/RemoteScript.kt`](src/main/kotlin/io/github/matteopratesi/ipcdoctor/collect/RemoteScript.kt): `RemoteScript.build()` | `pidin -v -F "%a %b %N %h %J %60B"`, `pidin channels`, `pidin fds`, each under `timeout` | The only commands the tool runs on the target |
 | [`src/main/kotlin/io/github/matteopratesi/ipcdoctor/pidin/`](src/main/kotlin/io/github/matteopratesi/ipcdoctor/pidin/): `ThreadsParser`, `BlockedParser`, `ChannelsParser`, `FdsParser` | The output of `pidin` on QNX OS 8.0 | Thread states, what each thread is blocked on, channels, connections |
 | [`src/main/kotlin/io/github/matteopratesi/ipcdoctor/graph/WaitGraph.kt`](src/main/kotlin/io/github/matteopratesi/ipcdoctor/graph/WaitGraph.kt): `Rules.outcome()` | The thread states SEND, REPLY and RECEIVE of [synchronous message passing](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.sys_arch/topic/ipc_Sync_messaging.html), MUTEX, JOIN | Which waits a live thread can still end |
 | [`testdata/pidin/`](testdata/pidin/) | `pidin` output captured on QNX OS 8.0 in QEMU | Input of the tests, with the expected verdict in `EXPECTED.md` |
@@ -160,12 +160,12 @@ build/install/ipcdoctor/bin/ipcdoctor snapshot --from testdata/pidin/msg-deadloc
 
 | File | Command on the target |
 |---|---|
-| `threads-v.txt`, read if present | `pidin -v -F "%a %b %N %h %J %B"` |
+| `threads-v.txt`, read if present | `pidin -v -F "%a %b %N %h %J %60B"` |
 | `threads.txt`, read otherwise | `pidin -F "%a %b %N %h %J %B"` |
 | `channels.txt` | `pidin channels` |
 | `fds.txt` | `timeout 5 pidin fds` |
 
-With `-v` the Blocked column also names the server and the connection, and MUTEX values are not cut.
+With `-v` the Blocked column also names the server and the connection. `pidin -v` cuts SEND and REPLY values to the width of the column, 28 characters by default, so the tool asks for 60; it writes MUTEX values whole. A value that fills the column may be cut: its wait stays open, with a warning. Captures saved with the default width are still read.
 
 | Field | Content |
 |---|---|
@@ -212,7 +212,7 @@ The sample options are `--samples`, `--interval-ms`, `--timeout` and `--no-fds`:
 
 What `ssh`, or the `--ssh-command` executable, writes to standard error becomes warnings of the sample, as `target: <line>`, at most 5 lines for each sample. OpenSSH 10.2, for example, warns at each connection when the key exchange is not post-quantum. `-o LogLevel=ERROR` hides such lines, as in the `IPCD_SSH` script above.
 
-Each sample runs one shell command on the target: `pidin -v -F "%a %b %N %h %J %B"`, `pidin channels` and `pidin fds`, each under `timeout`, between marker lines. Nothing is written on the target. A sample fails if the thread list cannot be read; a failed `pidin channels` or `pidin fds` only leaves a warning. The command and its limits: [`docs/MODEL.md`](docs/MODEL.md#8-collection).
+Each sample runs one shell command on the target: `pidin -v -F "%a %b %N %h %J %60B"`, `pidin channels` and `pidin fds`, each under `timeout`, between marker lines. Nothing is written on the target. A sample fails if the thread list cannot be read; a failed `pidin channels` or `pidin fds` only leaves a warning. The command and its limits: [`docs/MODEL.md`](docs/MODEL.md#8-collection).
 
 A cycle is a deadlock only if its threads are blocked on the same waits in every sample: in each of the `--samples` samples of a target, in each `--from` directory. A cycle of the last sample that an earlier one lacks is reported as unconfirmed; a cycle that the last sample lacks only leaves a warning. Neither is a deadlock.
 
