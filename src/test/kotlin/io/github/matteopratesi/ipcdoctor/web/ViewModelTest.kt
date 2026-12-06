@@ -62,14 +62,17 @@ class ViewModelTest {
         assertEquals(edges, state.graph.edges.associate { it.data.id to it.classes })
         assertEquals("process idle", node(state, "p-1").classes)
         assertEquals("process deadlock", node(state, "p-6508566").classes)
-        assertEquals("process victim", node(state, "p-6541336").classes)
+        assertEquals("process victim below", node(state, "p-6541336").classes)
         assertEquals("thread deadlock", node(state, "t-6508566-1").classes)
         assertEquals(emptyList(), state.graph.nodes.filter { "pidin" in it.data.label })
-        // A box for each process of the default view, the first one on the left; its only thread at its centre.
+        // A box for each process of the default view, the first one at the top, the titles of the two
+        // others under them; its only thread at its centre.
         val boxes = listOf("p-6508566", "p-6524951", "p-6541336").mapNotNull { node(state, it).at }
         assertEquals(3, boxes.size)
-        assertEquals(boxes.minOf { it.x }, boxes[0].x)
-        assertEquals(0, boxes[0].y)
+        assertEquals(0, boxes[0].x)
+        assertTrue(boxes[0].y < 0)
+        val below = state.graph.nodes.filter { "below" in classes(it.classes) }.map { it.data.id }
+        assertEquals(listOf("p-6524951", "p-6541336"), below)
         assertEquals(node(state, "p-6508566").at, node(state, "t-6508566-1").at)
         assertEquals(null, node(state, "p-1").at)
         val cycle = state.cycles.single()
@@ -168,7 +171,8 @@ class ViewModelTest {
         val edges = mapOf("w-57351-1-p-49157" to "reply open", "w-798738-1-p-163853" to "reply open")
         assertEquals(edges, baseline.graph.edges.associate { it.data.id to it.classes })
         assertTrue(baseline.graph.nodes.none { "deadlock" in classes(it.classes) })
-        assertEquals("process", node(baseline, "p-163853").classes)
+        // The third of four boxes on the ring: bottom left.
+        assertEquals("process below", node(baseline, "p-163853").classes)
         val ioSock = baseline.graph.nodes.filter { it.data.parent == "p-163853" }
         assertEquals(40, ioSock.size)
         assertTrue(ioSock.all { "idle" in classes(it.classes) })
@@ -203,9 +207,10 @@ class ViewModelTest {
         assertEquals(edges, first.graph.edges.associate { it.data.id to it.classes })
         // The client is blocked behind the cycle; its box holds no thread of the cycle.
         assertEquals("thread victim unconfirmed", node(first, "t-6541336-1").classes)
-        assertEquals("process victim", node(first, "p-6541336").classes)
+        assertEquals("process victim below", node(first, "p-6541336").classes)
         for (id in listOf("t-6508566-1", "t-6524951-1")) assertEquals("thread unconfirmed", node(first, id).classes)
-        for (id in listOf("p-6508566", "p-6524951")) assertEquals("process unconfirmed", node(first, id).classes)
+        assertEquals("process unconfirmed", node(first, "p-6508566").classes)
+        assertEquals("process unconfirmed below", node(first, "p-6524951").classes)
         assertTrue(first.graph.nodes.none { "deadlock" in classes(it.classes) })
         assertEquals("Unconfirmed cycle 1, in 1 of 2 samples", first.cycles.single().title)
         assertFalse(first.cycles.single().confirmed)
@@ -221,7 +226,7 @@ class ViewModelTest {
         )
         assertEquals(confirmed, second.graph.edges.associate { it.data.id to it.classes })
         assertEquals("thread victim", node(second, "t-6541336-1").classes)
-        assertEquals("process victim", node(second, "p-6541336").classes)
+        assertEquals("process victim below", node(second, "p-6541336").classes)
         // Other classes, the same nodes: the same keys and positions.
         assertEquals(first.graph.layout, second.graph.layout)
         assertEquals(first.graph.nodes.map { it.at to it.atAll }, second.graph.nodes.map { it.at to it.atAll })
@@ -527,6 +532,10 @@ class ViewModelTest {
             assertClasses(node.classes, what)
             // A position in the default view if and only if the node is in it.
             assertEquals("idle" !in classes(node.classes), node.at != null, "$what: at of ${node.data.id}")
+            // A title under its box only for a box under the centre.
+            if ("below" in classes(node.classes)) {
+                assertTrue(node.data.parent == null && (node.at?.y ?: 0) > 0, "$what: ${node.data.id}")
+            }
         }
         val keys = state.graph.layout
         assertEquals(GraphLayout.key(active(state)), keys.active, "$what: key of the default view")
@@ -649,7 +658,7 @@ class ViewModelTest {
         val ID = Regex("[A-Za-z0-9-]+")
         val KINDS = setOf("process", "thread", "send", "reply", "mutex", "join")
         val MARKS = setOf("deadlock", "victim", "unconfirmed", "open")
-        val ORDER = listOf("deadlock", "victim", "unconfirmed", "open", "soft", "partial", "idle")
+        val ORDER = listOf("deadlock", "victim", "unconfirmed", "open", "soft", "partial", "below", "idle")
         val SCENARIOS = mapOf(
             "ok-idle" to 0,
             "baseline-idle" to 0,

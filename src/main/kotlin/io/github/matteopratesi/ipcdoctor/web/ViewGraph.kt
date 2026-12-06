@@ -121,16 +121,23 @@ internal object Classes {
 
     /**
      * For a process, from the roles of its threads: deadlock with a thread in a confirmed cycle, then
-     * unconfirmed with one in another cycle, then victim with one behind a cycle.
+     * unconfirmed with one in another cycle, then victim with one behind a cycle. [below]: on the
+     * ring of the default view, under its centre, with the title under the box.
      */
-    fun process(roles: Collection<Role>, partial: Boolean, idle: Boolean): String {
+    fun process(roles: Collection<Role>, partial: Boolean, below: Boolean, idle: Boolean): String {
         val mark = when {
             Role.CYCLE in roles -> "deadlock"
             Role.UNCONFIRMED_CYCLE in roles -> "unconfirmed"
             Role.VICTIM in roles || Role.UNCONFIRMED_VICTIM in roles -> "victim"
             else -> null
         }
-        return listOfNotNull("process", mark, "partial".takeIf { partial }, "idle".takeIf { idle }).joinToString(" ")
+        return listOfNotNull(
+            "process",
+            mark,
+            "partial".takeIf { partial },
+            "below".takeIf { below },
+            "idle".takeIf { idle },
+        ).joinToString(" ")
     }
 
     private fun mark(role: Role?, wait: BlockedWait?): String? = when (role) {
@@ -297,8 +304,8 @@ internal class ViewGraph private constructor(private val analysis: Analysis, rep
         val threadRoles = nodes.mapNotNull { roles.of(process.pid, index.nodes[it].tid) }.toSet()
         val label = Labels.process(process)
         val detail = ViewDetail.process(process, nodes.map { index.nodes[it].thread })
-        val classes = Classes.process(threadRoles, process.partial, idleProcess[p])
         val id = processId(process.pid)
+        val classes = Classes.process(threadRoles, process.partial, id in placed.active.below, idleProcess[p])
         return NodeView(NodeData(id, null, label, detail), classes, placed.active.at[id], placed.all.at.getValue(id))
     }
 

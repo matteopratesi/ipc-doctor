@@ -49,14 +49,34 @@ class GraphLayoutTest {
         val two = GraphLayout.place(boxes(listOf(1, 1)), ring = true).at
         assertEquals(two.getValue("p-1").y, two.getValue("p-2").y)
         assertTrue(two.getValue("p-1").x < two.getValue("p-2").x)
-        for (count in 2..GraphLayout.MAX_RING) {
+        // From three on, the first one at the top, or right of the top with a multiple of four.
+        val three = GraphLayout.place(boxes(listOf(1, 1, 1)), ring = true).at
+        assertEquals(0, three.getValue("p-1").x)
+        assertTrue(three.getValue("p-1").y < 0)
+        for (count in 3..GraphLayout.MAX_RING) {
             val at = GraphLayout.place(boxes(List(count) { 1 }), ring = true).at
             val centres = (1..count).map { at.getValue("p-$it") }
-            assertEquals(centres.minOf { it.x }, centres.first().x, "$count")
-            assertEquals(0, centres.first().y, "$count")
-            // Clockwise on the screen, where y grows downwards: the second box is above the first.
-            assertTrue(centres[1].y < 0 || count == 2, "$count")
+            assertTrue(centres.none { it.y == 0 }, "$count")
+            assertTrue(centres.first().y < 0, "$count")
+            // Clockwise on the screen, where y grows downwards.
+            val (first, second) = centres
+            assertTrue(first.x.toLong() * second.y - first.y.toLong() * second.x > 0, "$count")
         }
+    }
+
+    @Test
+    fun titlesUnderTheLowerBoxes() {
+        val random = Random(SEED)
+        for (count in 1..GraphLayout.MAX_RING) {
+            for (sizes in cases(count, random)) {
+                val placed = GraphLayout.place(boxes(sizes), ring = true)
+                val lower = boxes(sizes).map { it.id }.filterTo(HashSet()) { placed.at.getValue(it).y > 0 }
+                assertEquals(lower, placed.below, "$sizes")
+            }
+        }
+        // None on shelves.
+        assertEquals(emptySet(), GraphLayout.place(boxes(List(GraphLayout.MAX_RING + 1) { 1 }), ring = true).below)
+        assertEquals(emptySet(), GraphLayout.place(boxes(listOf(1, 1, 1)), ring = false).below)
     }
 
     @Test

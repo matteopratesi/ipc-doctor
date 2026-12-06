@@ -89,7 +89,9 @@
       }),
       rule('node.idle', { color: colour('muted'), 'border-color': colour('line') }),
       rule('node.thread.soft', { 'border-style': 'dotted', 'border-width': 2 }),
-      rule('node.process.partial', { 'border-style': 'dashed' })
+      rule('node.process.partial', { 'border-style': 'dashed' }),
+      // A box in the lower half of the ring: its title goes under it, away from the arrows.
+      rule('node.process.below', { 'text-valign': 'bottom', 'text-margin-y': 4 })
     ].concat(markStyle());
   }
 
@@ -185,6 +187,15 @@
     return !hasClass(element, 'idle');
   }
 
+  // In "All processes" the boxes are on shelves: every title goes above its box.
+  function onShelves(node) {
+    if (!hasClass(node, 'below')) {
+      return node;
+    }
+    const classes = node.classes.split(' ').filter((name) => name !== 'below').join(' ');
+    return Object.assign({}, node, { classes: classes });
+  }
+
   function showStrip(state) {
     page.strip.className = 'strip ' + state.status.toLowerCase();
     page.headline.textContent = state.headline;
@@ -249,7 +260,7 @@
   // The nodes move, and the view fits them, only when the view or its layout key changes.
   function drawGraph(graph) {
     const all = page.all.checked;
-    const nodes = all ? graph.nodes : graph.nodes.filter(inView);
+    const nodes = all ? graph.nodes.map(onShelves) : graph.nodes.filter(inView);
     const edges = all ? graph.edges : graph.edges.filter(inView);
     const key = all ? 'all ' + graph.layout.all : 'active ' + graph.layout.active;
     const moved = key !== shown.key;

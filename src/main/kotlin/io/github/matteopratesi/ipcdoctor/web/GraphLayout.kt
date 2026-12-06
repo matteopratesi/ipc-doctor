@@ -26,24 +26,33 @@ internal object GraphLayout {
     /** The size of a box: its threads in columns of at most [ROWS], or one empty cell. */
     class Extent(val width: Int, val height: Int)
 
-    /** [at]: the centre of each node; [key]: the result of [GraphLayout.key] for their ids. */
-    class Placed(val at: Map<String, Point>, val key: String)
+    /**
+     * [at]: the centre of each node; [key]: the result of [GraphLayout.key] for their ids; [below]:
+     * the boxes of a ring with their centre under the origin, whose titles go under them.
+     */
+    class Placed(val at: Map<String, Point>, val key: String, val below: Set<String>)
 
-    /** [boxes] by pid. With [ring], up to [MAX_RING] boxes go on a ring, the first one on the left; else on shelves. */
+    /**
+     * [boxes] by pid. With [ring], up to [MAX_RING] boxes go on a ring, the first one at the top, or on
+     * the left of two; else on shelves.
+     */
     fun place(boxes: List<Box>, ring: Boolean): Placed {
         val extents = boxes.map { extent(it.threads.size) }
-        val centres = if (ring && boxes.size <= MAX_RING) ring(extents) else shelves(extents)
+        val onRing = ring && boxes.size <= MAX_RING
+        val centres = if (onRing) ring(extents) else shelves(extents)
         val at = HashMap<String, Point>()
+        val below = HashSet<String>()
         for ((i, box) in boxes.withIndex()) {
             val centre = centres[i]
             at[box.id] = centre
+            if (onRing && centre.y > 0) below += box.id
             val left = centre.x - extents[i].width / 2 + MARGIN + CELL_WIDTH / 2
             val top = centre.y - extents[i].height / 2 + MARGIN + CELL_HEIGHT / 2
             for ((j, thread) in box.threads.withIndex()) {
                 at[thread] = Point(left + j / ROWS * CELL_WIDTH, top + j % ROWS * CELL_HEIGHT)
             }
         }
-        return Placed(at, key(boxes.flatMap { listOf(it.id) + it.threads }))
+        return Placed(at, key(boxes.flatMap { listOf(it.id) + it.threads }), below)
     }
 
     fun extent(threads: Int): Extent {
@@ -59,15 +68,23 @@ internal object GraphLayout {
         return HexFormat.of().formatHex(digest.digest(), 0, KEY_BYTES)
     }
 
-    // On the vertices of a regular polygon, from the left, clockwise on the screen. Two neighbours
-    // are a diagonal of the largest box and a gap apart: no two boxes touch, whatever the angle.
+    // On the vertices of a regular polygon, clockwise on the screen. Two neighbours are a diagonal of
+    // the largest box and a gap apart: no two boxes touch, whatever the angle. Two boxes go side by
+    // side. From three on, the first one is at the top, half a step further with a multiple of four:
+    // no centre is level with the origin, and an arrow between two boxes does not cross the title of
+    // either, above an upper box and under a lower one.
     private fun ring(extents: List<Extent>): List<Point> {
         if (extents.size <= 1) return extents.map { Point(0, 0) }
         val diagonal = extents.maxOf { StrictMath.hypot(it.width.toDouble(), it.height.toDouble()) }
         val step = 2 * StrictMath.PI / extents.size
         val radius = (diagonal + GAP) / (2 * StrictMath.sin(step / 2))
+        val start = when {
+            extents.size == 2 -> StrictMath.PI
+            extents.size % 4 == 0 -> -StrictMath.PI / 2 + step / 2
+            else -> -StrictMath.PI / 2
+        }
         return extents.indices.map { i ->
-            val angle = StrictMath.PI + i * step
+            val angle = start + i * step
             Point(round(radius * StrictMath.cos(angle)), round(radius * StrictMath.sin(angle)))
         }
     }
