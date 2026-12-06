@@ -402,7 +402,56 @@ class ThreadsParserTest {
         assertEquals(parse(text(SAMPLE)), parse(text(SAMPLE).removeSuffix("\n")))
     }
 
-    private fun parse(text: String) = ThreadsParser.parse(text, "threads.txt")
+    @Test
+    fun verboseMutexLineIsWholeAtAnyLength() {
+        assertEquals(103, WIDE_MUTEX.length)
+        val parsed = parse(text(listOf(WIDE_HEADER, WIDE_PROCNTO, WIDE_MUTEX)), verbose = true)
+        assertEquals(SourceStatus.OK, parsed.status)
+        assertEquals(Wait.OnMutex("0x406e84d008", 22540310, 3, 0), parsed.thread(22540310, 1).wait)
+        assertEquals(emptyList(), parsed.warnings)
+        // A 9-digit pid moves the rest of the line by one character.
+        val nine = wide(103952406, 1, "audio-srv", "rx-0", "MUTEX", "(0x2a2f959008) self(103952406)-03 #0").trimEnd(' ')
+        assertEquals(105, nine.length)
+        val shifted = parse(text(listOf(WIDE_HEADER, nine)), verbose = true)
+        assertEquals(Wait.OnMutex("0x2a2f959008", 103952406, 3, 0), shifted.thread(103952406, 1).wait)
+        // 28 characters: as long as the header, without a space at its end.
+        val exact = line(1, 2, "procnto-smp-instr", "2", "MUTEX", "(0x560d0cb010) self(1)-03 #0")
+        assertEquals(HEADER.length, exact.length)
+        val filled = parse(text(listOf(HEADER, exact)), verbose = true)
+        assertEquals(Wait.OnMutex("0x560d0cb010", 1, 3, 0), filled.thread(1, 2).wait)
+        assertEquals(emptyList(), filled.warnings)
+    }
+
+    @Test
+    fun shortMutexLineWithoutVerboseMayBeCut() {
+        // pidin -F without -v pads a MUTEX value to the column, so a shorter line lost its end.
+        val parsed = parse(text(listOf(WIDE_HEADER, WIDE_MUTEX, WIDE_PROCNTO)))
+        assertEquals(Wait.OnMutex("0x406e84d008"), parsed.thread(22540310, 1).wait)
+        assertEquals(
+            listOf("threads.txt:2: MUTEX owner pid may be cut: '(0x406e84d008) self(22540310)-03 #0'"),
+            parsed.warnings,
+        )
+        val padded = wide(22540310, 1, "audio-srv", "rx-0", "MUTEX", "(0x406e84d008) 22540310-03 #0")
+        assertEquals(WIDE_HEADER.length, padded.length)
+        val whole = parse(text(listOf(WIDE_HEADER, padded)))
+        assertEquals(Wait.OnMutex("0x406e84d008", 22540310, 3, 0), whole.thread(22540310, 1).wait)
+        assertEquals(emptyList(), whole.warnings)
+    }
+
+    @Test
+    fun verboseMutexLineWithoutALineEndMayBeCut() {
+        val parsed = parse(text(listOf(WIDE_HEADER, WIDE_PROCNTO, WIDE_MUTEX)).removeSuffix("\n"), verbose = true)
+        assertEquals(SourceStatus.OK, parsed.status)
+        assertEquals(Wait.OnMutex("0x406e84d008"), parsed.thread(22540310, 1).wait)
+        assertEquals(
+            listOf("threads-v.txt:3: MUTEX owner pid may be cut: '(0x406e84d008) self(22540310)-03 #0'"),
+            parsed.warnings,
+        )
+    }
+
+    // The source is named as in a capture directory.
+    private fun parse(text: String, verbose: Boolean = false) =
+        ThreadsParser.parse(text, if (verbose) "threads-v.txt" else "threads.txt", verbose)
 
     private fun Parsed<ThreadList>.thread(pid: Int, tid: Int): ThreadInfo =
         value.processes.single { it.pid == pid }.threads.single { it.tid == tid }
@@ -415,8 +464,15 @@ class ThreadsParserTest {
     private companion object {
         // pidin pads the columns: pid and tid on the right, the others on the left, one space between them.
         val WIDTHS = listOf(8, 3, 18, 20, 14, 28)
+        val WIDE_WIDTHS = WIDTHS.dropLast(1) + 60
         val HEADER = line("pid", "tid", "name", "thread name", "STATE", "Blocked")
+        val WIDE_HEADER = wide("pid", "tid", "name", "thread name", "STATE", "Blocked")
         val PROCNTO = line(1, 1, "procnto-smp-instr", "1", "RECEIVE", "1")
+        val WIDE_PROCNTO = wide(1, 1, "procnto-smp-instr", "1", "RECEIVE", "1")
+
+        // pidin -v writes a MUTEX value whole and does not pad it: with Blocked 60 wide the line is short.
+        val WIDE_MUTEX = wide(22540310, 1, "audio-srv", "rx-0", "MUTEX", "(0x406e84d008) self(22540310)-03 #0")
+            .trimEnd(' ')
         val SAMPLE = listOf(
             HEADER,
             PROCNTO,
@@ -425,10 +481,16 @@ class ThreadsParserTest {
             line(7000086, 4, "mutex-demo", "4", "NANOSLEEP", ""),
         )
 
-        fun line(vararg fields: Any): String = fields.withIndex().joinToString(" ") { (i, field) ->
-            val text = field.toString()
-            if (i < 2) text.padStart(WIDTHS[i]) else text.padEnd(WIDTHS[i])
-        }
+        fun line(vararg fields: Any): String = columns(WIDTHS, fields)
+
+        // A line with Blocked 60 wide.
+        fun wide(vararg fields: Any): String = columns(WIDE_WIDTHS, fields)
+
+        fun columns(widths: List<Int>, fields: Array<out Any>): String =
+            fields.withIndex().joinToString(" ") { (i, field) ->
+                val text = field.toString()
+                if (i < 2) text.padStart(widths[i]) else text.padEnd(widths[i])
+            }
 
         fun text(lines: List<String>): String = lines.joinToString("\n", postfix = "\n")
 

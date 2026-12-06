@@ -180,7 +180,8 @@ class SnapshotBuilderTest {
         val cut = thread(5, "five", state = "MUTEX", blocked = "(0x10) 123-3worker(12)-03 #0").take(80)
         assertTrue(cut.endsWith("MUTEX          (0x10) 123-3"))
         write(dir, CaptureDir.THREADS, listOf(THREADS_HEADER, cut))
-        write(dir, CaptureDir.THREADS_VERBOSE, listOf(THREADS_HEADER, cut))
+        // pidin -v writes a MUTEX value whole: here the file ends inside it, without a line end.
+        Files.writeString(dir.resolve(CaptureDir.THREADS_VERBOSE), "$THREADS_HEADER\n$cut", Charsets.ISO_8859_1)
         val plain = SnapshotBuilder.build(CaptureDir.read(dir, preferVerbose = false))
         val verbose = SnapshotBuilder.build(CaptureDir.read(dir))
         assertEquals(Wait.OnMutex("0x10", 123), plain.processes.single().threads.single().wait)

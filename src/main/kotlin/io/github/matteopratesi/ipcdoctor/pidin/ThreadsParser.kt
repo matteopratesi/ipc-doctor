@@ -115,9 +115,11 @@ object ThreadsParser {
         private fun add(line: Line, pid: Int, tid: Int, state: String, shift: Int) {
             val text = line.text
             val blocked = PidinText.clean(slice(text, columns.blocked + shift, text.length))
-            // pidin pads every line to the header: a shorter one lost its end. A last line without
-            // a line end may have lost it too, whatever its length.
-            val short = !text.endsWith(' ') && (!columns.padded || text.length <= columns.length + shift)
+            // pidin pads every line to the header: a shorter one lost its end. With -v it writes a MUTEX
+            // value whole, neither cut nor padded: the length of that line says nothing. A last line
+            // without a line end may have lost its end, whatever its length.
+            val unpadded = verbose && state == ThreadState.MUTEX
+            val short = !unpadded && !text.endsWith(' ') && (!columns.padded || text.length <= columns.length + shift)
             val cut = short || !line.terminated
             val parsed = BlockedParser.parse(state, PidinText.utf8(blocked), cut, verbose)
             parsed.warning?.let { warnings.add(line, it, blocked) }
