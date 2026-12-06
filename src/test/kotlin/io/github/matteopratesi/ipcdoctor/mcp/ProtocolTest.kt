@@ -108,6 +108,8 @@ class ProtocolTest {
             val protocol = Protocol(INFO)
             assertEquals("result ${initialized(given)}", describe(protocol, initialize(asked)), asked)
             assertEquals("result $LEGACY_TOOLS", describe(protocol, legacyCall("tools/list")), asked)
+            // Only revision 2025-06-18 has no error without an id.
+            assertEquals(given != "2025-06-18", protocol.errorWithoutId, asked)
         }
         // Without a version as a string, or without capabilities and client information as objects,
         // the session is not open.
@@ -129,6 +131,7 @@ class ProtocolTest {
             val protocol = Protocol(INFO)
             assertEquals(INVALID_PARAMS, describe(protocol, line("initialize", params)), params)
             assertEquals(NO_VERSION, describe(protocol, legacyCall("tools/list")), params)
+            assertTrue(protocol.errorWithoutId, params)
         }
         assertEquals(INVALID_PARAMS, describe(Protocol(INFO), line("initialize")))
     }

@@ -327,6 +327,28 @@ class McpServerTest {
     }
 
     @Test
+    fun errorsWithoutAnIdInEachRevision() {
+        // Lines whose id cannot be read: too long, not JSON, a batch.
+        val unread = listOf("x".repeat(McpServer.MAX_LINE_BYTES + 1), "not json", "[]")
+        // Revisions 2026-07-28 and 2025-11-25 have errors without an id: before an initialize,
+        // and in a session of 2025-11-25.
+        for (init in listOf(emptyList(), listOf(INIT))) {
+            val served = served(*(init + unread + legacy(8, "ping")).toTypedArray())
+            val described = served.messages.map { "${it["id"] ?: "-"} ${it["error"]?.jsonObject?.get("code") ?: "-"}" }
+            assertEquals(init.map { "1 -" } + listOf("- -32600", "- -32700", "- -32600", "8 -"), described)
+            assertEquals(emptyList(), served.log)
+        }
+        // In a session of 2025-06-18, whose errors must have an id: no answer, and a line on
+        // standard error.
+        val served = served(INIT.replace("\"2025-11-25\"", "\"2025-06-18\""), *unread.toTypedArray(), legacy(8, "ping"))
+        assertEquals(listOf("1", "8"), served.messages.map { it["id"].toString() })
+        val log = listOf("Invalid Request: message too long", "Parse error", "Invalid Request").map {
+            "no answer to a line whose id cannot be read: $it"
+        }
+        assertEquals(log, served.log)
+    }
+
+    @Test
     fun namesFromTheTarget() {
         // A name can hold quotes, a line of the protocol, controls and bytes out of ASCII.
         val name = "x\"}]}\n{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}\u0000\u001b[0mé \\"

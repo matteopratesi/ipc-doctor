@@ -79,7 +79,7 @@ internal class McpServer(
                 val event: Event = events.take()
                 when (event) {
                     is Event.Line -> line(event.bytes)
-                    Event.TooLong -> write(TOO_LONG)
+                    Event.TooLong -> withoutId(TOO_LONG)
                     is Event.Done -> done(event)
                     Event.InputClosed -> inputEnded = true
                     is Event.InputFailed -> return inputFailed(event.error)
@@ -105,7 +105,7 @@ internal class McpServer(
                     request(incoming)
                 }
                 is Incoming.Notification -> notification(incoming)
-                is Incoming.Invalid -> write(invalid(incoming))
+                is Incoming.Invalid -> invalid(incoming)
                 Incoming.Ignored -> Unit
             }
         } catch (e: RuntimeException) {
@@ -114,8 +114,20 @@ internal class McpServer(
         }
     }
 
-    private fun invalid(invalid: Incoming.Invalid): ByteArray =
-        WITHOUT_ID[invalid] ?: wire(JsonRpc.error(invalid.id, invalid.code, invalid.message))
+    private fun invalid(invalid: Incoming.Invalid) {
+        val id = invalid.id ?: return withoutId(invalid)
+        write(wire(JsonRpc.error(id, invalid.code, invalid.message)))
+    }
+
+    // An error to a line whose id cannot be read. Revision 2025-06-18 has no error response without
+    // an id: in its session the line gets no answer, and standard error says so.
+    private fun withoutId(error: Incoming.Invalid) {
+        if (protocol.errorWithoutId) {
+            write(WITHOUT_ID[error] ?: wire(JsonRpc.error(null, error.code, error.message)))
+        } else {
+            log(NOT_ANSWERED + error.message)
+        }
+    }
 
     private fun request(request: Incoming.Request) {
         when (val answer = protocol.answer(request)) {
@@ -280,11 +292,11 @@ internal class McpServer(
         private const val QUEUE = 8
         private const val CANCELLED = "notifications/cancelled"
         private const val INTERNAL_ERROR = "Internal error"
+        private const val NOT_ANSWERED = "no answer to a line whose id cannot be read: "
 
         // The errors without an id are the same each time.
-        private val TOO_LONG =
-            JsonRpc.wire(JsonRpc.error(null, JsonRpc.INVALID_REQUEST, "Invalid Request: message too long"))
-        private val WITHOUT_ID = listOf(JsonRpc.NOT_JSON, JsonRpc.INVALID_WITHOUT_ID).associateWith {
+        private val TOO_LONG = Incoming.Invalid(null, JsonRpc.INVALID_REQUEST, "Invalid Request: message too long")
+        private val WITHOUT_ID = listOf(JsonRpc.NOT_JSON, JsonRpc.INVALID_WITHOUT_ID, TOO_LONG).associateWith {
             JsonRpc.wire(JsonRpc.error(null, it.code, it.message))
         }
     }

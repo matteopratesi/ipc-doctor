@@ -28,11 +28,12 @@ internal sealed interface Answer {
 
 /**
  * The methods of the two eras, and their results: revision 2026-07-28 without a session,
- * 2025-11-25 and 2025-06-18 after an initialize. The only state is whether an initialize
- * succeeded. The results that do not depend on the request are built once. Not thread-safe.
+ * 2025-11-25 and 2025-06-18 after an initialize. The only state is the revision agreed by the
+ * last initialize that succeeded. The results that do not depend on the request are built once.
+ * Not thread-safe.
  */
 internal class Protocol(info: ServerInfo) {
-    private var initialized = false
+    private var session: String? = null
 
     private val server = buildJsonObject {
         put("name", info.name)
@@ -63,6 +64,12 @@ internal class Protocol(info: ServerInfo) {
         put("_meta", meta)
     }
     private val legacyTools = JsonObject(mapOf("tools" to TOOLS))
+
+    /**
+     * Whether a line whose id cannot be read gets an error without an id, as revisions 2026-07-28
+     * and 2025-11-25 allow. Not in a session of 2025-06-18, whose error responses must have one.
+     */
+    val errorWithoutId: Boolean get() = session != ID_REQUIRED
 
     fun answer(request: Incoming.Request): Answer {
         val id = request.id
@@ -101,8 +108,8 @@ internal class Protocol(info: ServerInfo) {
         "initialize" -> initialize(id, params)
         "ping" -> reply(id, EMPTY)
         "server/discover" -> noVersion(id)
-        "tools/list" -> if (initialized) list(id, params, legacyTools) else noVersion(id)
-        "tools/call" -> if (initialized) call(id, params, Era.LEGACY) else noVersion(id)
+        "tools/list" -> if (session != null) list(id, params, legacyTools) else noVersion(id)
+        "tools/call" -> if (session != null) call(id, params, Era.LEGACY) else noVersion(id)
         else -> error(id, JsonRpc.METHOD_NOT_FOUND, METHOD_NOT_FOUND)
     }
 
@@ -113,8 +120,9 @@ internal class Protocol(info: ServerInfo) {
         if (asked == null || params["capabilities"] !is JsonObject || params["clientInfo"] !is JsonObject) {
             return invalidParams(id)
         }
-        initialized = true
-        return reply(id, initializeResults[asked] ?: initializeResults.getValue(LEGACY_VERSIONS.first()))
+        val agreed = if (asked in LEGACY_VERSIONS) asked else LEGACY_VERSIONS.first()
+        session = agreed
+        return reply(id, initializeResults.getValue(agreed))
     }
 
     // The server gives no cursor, so none is valid.
@@ -168,6 +176,7 @@ internal class Protocol(info: ServerInfo) {
         /** The most chars of a value of the request that an error repeats: a tool name, a version. */
         const val MAX_ECHO = 64
 
+        private const val ID_REQUIRED = "2025-06-18"
         private const val COMPLETE = "complete"
         private const val PUBLIC = "public"
         private const val METHOD_NOT_FOUND = "Method not found"

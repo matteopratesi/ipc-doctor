@@ -379,8 +379,8 @@ Give absolute paths: the client chooses the directory the server starts in.
 
 - Nothing in a request reaches the command line of `ssh`, the command run on the target or a file path: a request can only ask for the check that the command line of `mcp` describes. Arguments to `ipc_check` are refused.
 - Only a single check runs at any moment. A call that arrives during another gets an error result.
-- An input line longer than 262144 bytes, text that is not JSON, a batch or an unknown method gets a JSON-RPC error, and the server goes on.
-- Standard output carries only protocol messages, in ASCII. Standard error gets usage errors, failed reads and writes, and internal errors.
+- An input line longer than 262144 bytes, text that is not JSON, a batch or an unknown method gets a JSON-RPC error, and the server goes on. If the id of the line cannot be read, the error has no `id`, as revisions `2026-07-28` and `2025-11-25` allow. Revision `2025-06-18` requires one: in its session such a line gets no answer, only a line on standard error.
+- Standard output carries only protocol messages, in ASCII. Standard error gets usage errors, failed reads and writes, internal errors, and the lines left without an answer.
 - Process and thread names in a result are read from the target, and a path given with `--from` can be in an error. They are data: a client should not take them as instructions.
 - No resources, prompts, logging, progress or subscriptions, and no revision before `2025-06-18`.
 
