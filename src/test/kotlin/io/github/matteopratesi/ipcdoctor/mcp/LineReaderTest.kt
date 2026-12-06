@@ -20,33 +20,34 @@ class LineReaderTest {
 
     @Test
     fun linesWithAndWithoutTheLastNewline() {
-        assertEquals(listOf("a", "bc", END), read("a\nbc\n"))
-        assertEquals(listOf("a", "bc", END), read("a\nbc"))
-        assertEquals(listOf("", "", "x", "", END), read("\n\nx\n\n"))
+        assertLines(listOf("a", "bc", END), "a\nbc\n")
+        assertLines(listOf("a", "bc", END), "a\nbc")
+        assertLines(listOf("", "", "x", "", END), "\n\nx\n\n")
         // A '\r' before the newline stays: it is a space for JSON.
-        assertEquals(listOf("a\r", "\r", END), read("a\r\n\r\n"))
+        assertLines(listOf("a\r", "\r", END), "a\r\n\r\n")
     }
 
     @Test
     fun lineAtTheLimitAndOneByteOver() {
         val limit = "x".repeat(MAX)
-        assertEquals(listOf(limit, END), read("$limit\n"))
-        assertEquals(listOf(limit, END), read(limit))
-        assertEquals(listOf(TOO_LONG, "next", END), read("${limit}y\nnext\n"))
-        assertEquals(listOf(TOO_LONG, END), read("${limit}y"))
+        assertLines(listOf(limit, END), "$limit\n")
+        assertLines(listOf(limit, END), limit)
+        assertLines(listOf(TOO_LONG, "next", END), "${limit}y\nnext\n")
+        assertLines(listOf(TOO_LONG, END), "${limit}y")
     }
 
     @Test
     fun lineWithoutEndOverTheLimit() {
-        assertEquals(listOf(TOO_LONG, END), read("z".repeat(MAX * 10)))
-        assertEquals(listOf(TOO_LONG, "after", END), read("z".repeat(MAX * 10) + "\nafter"))
+        assertLines(listOf(TOO_LONG, END), "z".repeat(MAX * 10))
+        assertLines(listOf(TOO_LONG, "after", END), "z".repeat(MAX * 10) + "\nafter")
     }
 
     @Test
     fun oneByteAtATime() {
         val text = "ab\n" + "d".repeat(MAX + 1) + "\n\nc"
-        assertEquals(listOf("ab", TOO_LONG, "", "c", END), read(text, oneByte = true))
-        assertEquals(read(text), read(text, oneByte = true))
+        val expected = listOf("ab", TOO_LONG, "", "c", END)
+        assertLines(expected, text, oneByte = true)
+        assertLines(expected, text)
     }
 
     @Test
@@ -88,28 +89,22 @@ class LineReaderTest {
         val text = lengths.withIndex().joinToString("") { (i, n) -> "${'a' + i % 26}".repeat(n) + "\n" }
         val expected = lengths.withIndex().map { (i, n) -> if (n > limit) TOO_LONG else "${'a' + i % 26}".repeat(n) }
         for (stream in listOf(ByteArrayInputStream(text.toByteArray()), OneByte(text.toByteArray()))) {
-            val lines = LineReader(stream, limit)
-            val got = mutableListOf<String>()
-            do {
-                val line = lines.next()
-                if (line is LineReader.Line.Text) assertTrue(line.bytes.size <= limit)
-                got += name(line)
-            } while (line != LineReader.Line.End)
-            assertEquals(expected + END, got)
+            assertEquals(expected + END, read(LineReader(stream, limit), expected.size + 1, limit))
         }
     }
 
-    // The lines up to the end, which is the last element.
-    private fun read(text: String, oneByte: Boolean = false): List<String> {
+    // [expected] are the lines of [text], the end last.
+    private fun assertLines(expected: List<String>, text: String, oneByte: Boolean = false) {
         val bytes = text.toByteArray()
         val lines = LineReader(if (oneByte) OneByte(bytes) else ByteArrayInputStream(bytes), MAX)
-        val got = mutableListOf<String>()
-        do {
-            val line = lines.next()
-            if (line is LineReader.Line.Text) assertTrue(line.bytes.size <= MAX)
-            got += name(line)
-        } while (line != LineReader.Line.End)
-        return got
+        assertEquals(expected, read(lines, expected.size, MAX))
+    }
+
+    // The next [count] results of [lines]: a reader that never gives the end cannot hold the test.
+    private fun read(lines: LineReader, count: Int, max: Int): List<String> = List(count) {
+        val line = lines.next()
+        if (line is LineReader.Line.Text) assertTrue(line.bytes.size <= max)
+        name(line)
     }
 
     private fun name(line: LineReader.Line): String = when (line) {
