@@ -54,10 +54,16 @@ internal object JsonRpc {
     private val PRINTABLE = ' '..'~'
     private val EMPTY = JsonObject(emptyMap())
 
+    /** A line that is not JSON: the same each time. */
+    val NOT_JSON = Incoming.Invalid(null, PARSE_ERROR, "Parse error")
+
+    /** An invalid request whose id cannot be read: the same each time. */
+    val INVALID_WITHOUT_ID = Incoming.Invalid(null, INVALID_REQUEST, "Invalid Request")
+
     /** The message on [line], without its newline. Never throws. */
     fun read(line: ByteArray): Incoming {
         if (line.all { it == SPACE || it == TAB || it == CR }) return Incoming.Ignored
-        val element = parse(line) ?: return Incoming.Invalid(null, PARSE_ERROR, "Parse error")
+        val element = parse(line) ?: return NOT_JSON
         // An array is a batch: not served since 2025-06-18.
         val message = element as? JsonObject ?: return invalidRequest(null)
         // The server sends no request, so a response is never expected.
@@ -147,7 +153,8 @@ internal object JsonRpc {
             Incoming.Ignored
         }
 
-    private fun invalidRequest(id: JsonPrimitive?): Incoming = Incoming.Invalid(id, INVALID_REQUEST, "Invalid Request")
+    private fun invalidRequest(id: JsonPrimitive?): Incoming =
+        if (id == null) INVALID_WITHOUT_ID else Incoming.Invalid(id, INVALID_REQUEST, "Invalid Request")
 
     private fun validId(id: JsonPrimitive): Boolean = if (id.isString) {
         id.content.length <= MAX_ID_LENGTH
