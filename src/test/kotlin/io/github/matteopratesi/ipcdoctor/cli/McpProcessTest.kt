@@ -164,6 +164,11 @@ class McpProcessTest {
             }
             assertEquals(2, server.exit())
             assertEquals("ipcdoctor: standard output blocked\n", server.err())
+            // No child is left. It may have gone at the limit of its sample, which is the same
+            // --timeout and starts first, before the output is found blocked: this test does not
+            // show which way. McpServerTest.outputThatBlocks shows that a blocked output interrupts
+            // a check still running, and ProcessTransportTest.interruptDoesNotCutTheStopShort that
+            // an interrupt stops the child.
             assertGone(child)
         }
     }
