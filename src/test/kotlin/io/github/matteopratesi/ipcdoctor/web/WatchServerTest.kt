@@ -314,9 +314,17 @@ class WatchServerTest {
         private fun chunk(): String? {
             val size = line()?.toIntOrNull(HEX) ?: return null
             if (size == 0) return null
-            val bytes = input.readNBytes(size)
+            val bytes = ByteArrayOutputStream()
+            val buffer = ByteArray(BUFFER_SIZE)
+            while (bytes.size() < size) {
+                // As in line(): a body that keeps coming, however slowly, renews the read timeout.
+                deadline.checkNotPassed()
+                val read = input.read(buffer, 0, minOf(buffer.size, size - bytes.size()))
+                if (read < 0) break
+                bytes.write(buffer, 0, read)
+            }
             line()
-            return String(bytes, Charsets.UTF_8)
+            return bytes.toString(Charsets.UTF_8)
         }
 
         // A line without its CRLF; null when the connection ends.
