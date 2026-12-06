@@ -66,6 +66,10 @@ class CollectorTest {
             val text = section("threads", "", status) + section("channels", "") + section("fds", "") + "$PREFIX DONE\n"
             assertEquals(Sample.Failed(reason, emptyList()), collector(Fake { exited(text) }).sample(1))
         }
+        val garbage = section("threads", "garbage line") + section("channels", "") + section("fds", "") +
+            "$PREFIX DONE\n"
+        val why = "cannot read the thread list: threads-v.txt:1: unexpected header: 'garbage line'"
+        assertEquals(Sample.Failed(why, emptyList()), collector(Fake { exited(garbage) }).sample(1))
         val cut = section("threads", THREADS) + "$PREFIX B channels\n"
         val sample = collector(Fake { exited(cut) }).sample(1) as Sample.Taken
         assertEquals(SourceStatus.ERROR, sample.snapshot.sources.channels)

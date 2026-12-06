@@ -152,6 +152,19 @@ class CheckCliTest {
     }
 
     @Test
+    fun threadListThatCannotBeRead(@TempDir dir: Path) {
+        copy("mutex-deadlock", dir)
+        val threads = dir.resolve("threads-v.txt")
+        Files.writeString(threads, "garbage line\n")
+        val why = "cannot read the thread list: threads-v.txt:1: unexpected header: 'garbage line'"
+        assertEquals(Result(2, "", "ipcdoctor: $dir: $why\n"), ipcdoctor("check", "--from", "$dir"))
+        // The reason stays one line of printable text, cut.
+        Files.writeString(threads, "\u001b[2J\r" + "x".repeat(10_000) + "\n", Charsets.ISO_8859_1)
+        val header = "cannot read the thread list: threads-v.txt:1: unexpected header: '?[2J?${"x".repeat(75)}'"
+        assertEquals(Result(2, "", "ipcdoctor: $dir: $header\n"), ipcdoctor("check", "--from", "$dir"))
+    }
+
+    @Test
     fun serverWithAnUnreadableLine(@TempDir dir: Path) {
         copy("msg-deadlock", dir)
         val threads = dir.resolve("threads-v.txt")

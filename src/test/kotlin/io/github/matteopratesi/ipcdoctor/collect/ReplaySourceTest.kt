@@ -62,6 +62,15 @@ class ReplaySourceTest {
     }
 
     @Test
+    fun threadListThatCannotBeRead(@TempDir dir: Path) {
+        val copy = Files.createDirectory(dir.resolve("capture"))
+        copyFiles(msg, copy)
+        Files.writeString(copy.resolve("threads-v.txt"), "garbage line\n")
+        val why = "cannot read the thread list: threads-v.txt:1: unexpected header: 'garbage line'"
+        assertEquals(Sample.Failed("$copy: $why", emptyList()), ReplaySource(listOf(copy), loop = false).sample(1))
+    }
+
+    @Test
     fun noDirectoryOrNoSample() {
         assertFailsWith<IllegalArgumentException> { ReplaySource(emptyList(), loop = false) }
         assertFailsWith<IllegalArgumentException> { ReplaySource(emptyList(), loop = true) }

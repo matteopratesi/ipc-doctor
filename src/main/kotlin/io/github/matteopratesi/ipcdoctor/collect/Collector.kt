@@ -68,7 +68,7 @@ class Collector(
             when (snapshot.sources.threads) {
                 SourceStatus.OK, SourceStatus.PARTIAL -> Sample.Taken(snapshot, sectionNotes(output) + notes)
                 SourceStatus.TIMEOUT -> failed("the thread list timed out on the target")
-                else -> failed((output.threads as? RawSource.Failed)?.reason ?: "cannot read the thread list")
+                else -> failed((output.threads as? RawSource.Failed)?.reason ?: unreadable(raw, snapshot))
             }
         }
     }
@@ -104,16 +104,29 @@ class CaptureDirSource(private val dirs: List<Path>) : SampleSource {
         if (problem != null) return Sample.Failed("$dir: $problem", emptyList())
         val raw = CaptureDir.read(dir)
         val snapshot = SnapshotBuilder.build(raw, seq)
-        val threads = threadsProblem(snapshot.sources.threads, raw.threads)
+        val threads = threadsProblem(raw, snapshot)
         return threads?.let { Sample.Failed("$dir: $it", emptyList()) } ?: Sample.Taken(snapshot, emptyList())
     }
 
-    // As the snapshot command says it, with the reason of a file that could not be read.
-    private fun threadsProblem(status: SourceStatus, threads: RawSource): String? = when (status) {
+    // As the snapshot command says it, with the reason: why the file could not be read, or why the list.
+    private fun threadsProblem(raw: RawCapture, snapshot: Snapshot): String? = when (snapshot.sources.threads) {
         SourceStatus.OK, SourceStatus.PARTIAL -> null
         SourceStatus.MISSING -> "no ${CaptureDir.THREADS} or ${CaptureDir.THREADS_VERBOSE}"
         SourceStatus.TIMEOUT -> "reading the thread list timed out"
-        SourceStatus.ERROR -> "cannot read the thread list" +
-            (threads as? RawSource.Failed)?.let { ": " + PidinText.printable(it.reason) }.orEmpty()
+        SourceStatus.ERROR -> (raw.threads as? RawSource.Failed)
+            ?.let { "cannot read the thread list: " + PidinText.printable(it.reason) }
+            ?: unreadable(raw, snapshot)
     }
 }
+
+/**
+ * "cannot read the thread list", with the first warning of [snapshot] about the list, which the
+ * snapshot command prints after it: the reason, as one line of printable text, cut.
+ */
+private fun unreadable(raw: RawCapture, snapshot: Snapshot): String {
+    val file = if (raw.threadsVerbose) CaptureDir.THREADS_VERBOSE else CaptureDir.THREADS
+    val why = snapshot.warnings.firstOrNull { it.startsWith("$file:") }
+    return "cannot read the thread list" + why?.let { ": " + PidinText.printable(it.take(MAX_WHY)) }.orEmpty()
+}
+
+private const val MAX_WHY = 200
