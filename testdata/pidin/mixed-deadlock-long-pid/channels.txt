@@ -1,0 +1,31 @@
+     pid tid name                                                                 
+       1   1 /proc/boot/procnto-smp-instr 
+		00000001: flags 0000000a PulseQ 0 SendQ 0 ReceiveQ 12 ReplyQ 1 Type -
+       1   2 /proc/boot/procnto-smp-instr 
+       1   3 /proc/boot/procnto-smp-instr 
+       1   4 /proc/boot/procnto-smp-instr 
+       1   5 /proc/boot/procnto-smp-instr 
+       1   6 /proc/boot/procnto-smp-instr 
+       1   7 /proc/boot/procnto-smp-instr 
+       1   8 /proc/boot/procnto-smp-instr 
+       1   9 /proc/boot/procnto-smp-instr 
+       1  10 /proc/boot/procnto-smp-instr 
+       1  11 /proc/boot/procnto-smp-instr 
+       1  12 /proc/boot/procnto-smp-instr 
+       1  13 /proc/boot/procnto-smp-instr 
+       1  14 /proc/boot/procnto-smp-instr 
+       1  15 /proc/boot/procnto-smp-instr 
+       1  16 /proc/boot/procnto-smp-instr 
+       1  17 /proc/boot/procnto-smp-instr 
+       1  18 /proc/boot/procnto-smp-instr 
+       1  19 /proc/boot/procnto-smp-instr 
+       1  20 /proc/boot/procnto-smp-instr 
+       1  21 /proc/boot/procnto-smp-instr 
+21487638   1 tmp/ipcd/audio-srv           
+		00000001: flags 0000004a PulseQ 0 SendQ 0 ReceiveQ 1 ReplyQ 2 Type -
+21487638   2 tmp/ipcd/audio-srv           
+21487638   3 tmp/ipcd/audio-srv           
+21512215   1 tmp/ipcd/config-srv          
+		00000001: flags 0000004a PulseQ 0 SendQ 0 ReceiveQ 0 ReplyQ 1 Type -
+21536792   1 tmp/ipcd/demo-client         
+21786645   1 proc/boot/pidin              
