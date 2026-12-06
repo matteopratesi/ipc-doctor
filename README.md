@@ -386,6 +386,8 @@ Give absolute paths: the client chooses the directory the server starts in.
 
 When standard input ends, a check in progress ends first and its answer is written; then the server exits.
 
+A check that runs longer than the value of `--timeout` for each sample, its default for each `--from` directory, plus the pauses between samples, is interrupted and its call gets an error result; if it has not ended within the value of `--timeout` more, the server writes `ipcdoctor: the check did not stop when interrupted` to standard error and exits with 2.
+
 If standard output does not take a message within the value of `--timeout`, its default with `--from`, the server stops the check in progress with its child process, writes `ipcdoctor: standard output blocked` to standard error and exits with 2. If standard error does not take its lines, the server goes on and drops the oldest of those waiting; before it exits, it waits for the others within the same limit.
 
 Exit status:
@@ -393,7 +395,7 @@ Exit status:
 | Status | When |
 |---|---|
 | 0 | Standard input ended; or the help asked for with `--help` |
-| 2 | Usage error; failed read of standard input; failed or blocked write to standard output; no memory left outside a check |
+| 2 | Usage error; failed read of standard input; failed or blocked write to standard output; a check that did not stop when interrupted; no memory left outside a check |
 | 128 plus the signal number | Stopped by a signal: no new message begins, and the child in progress is stopped as `check` does |
 
 `mcp` never exits with 1: a deadlock is in the result of the call.

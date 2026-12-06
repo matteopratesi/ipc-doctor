@@ -27,6 +27,7 @@ import io.github.matteopratesi.ipcdoctor.graph.Report
 import io.github.matteopratesi.ipcdoctor.mcp.Ended
 import io.github.matteopratesi.ipcdoctor.mcp.McpServer
 import io.github.matteopratesi.ipcdoctor.mcp.ServerInfo
+import io.github.matteopratesi.ipcdoctor.mcp.Waits
 import java.io.IOException
 import java.io.OutputStream
 import java.io.PrintStream
@@ -68,6 +69,10 @@ internal class McpCommand(private val out: PrintStream, private val host: Host) 
         help = "Milliseconds between two samples. Default $DEFAULT_INTERVAL_MS",
     ).int().restrictTo(0, MAX_INTERVAL_MS)
 
+    private val sampleCount: Int get() = samples ?: DEFAULT_SAMPLES
+
+    private val interval: Long get() = (intervalMs ?: DEFAULT_INTERVAL_MS).toLong()
+
     override fun help(context: Context): String =
         "Serves the check to a Model Context Protocol client on standard input and output."
 
@@ -87,10 +92,11 @@ internal class McpCommand(private val out: PrintStream, private val host: Host) 
         }
         val info = ServerInfo(PROGRAM, TITLE, VERSION)
         // A message waits for standard output as long as a sample waits for the target, and so do
-        // the lines for standard error at the exit.
+        // the lines for standard error at the exit, and a check interrupted past its limit.
         val limit = TimeUnit.SECONDS.toNanos(transport.timeoutSeconds().toLong())
         val diagnostics = Diagnostics(limit) { line -> echo(line, err = true) }
-        val server = McpServer(host.input, Checked(out, gate), { check(live) }, info, limit) { line ->
+        val waits = Waits(output = limit, check = checkNanos(limit), stop = limit)
+        val server = McpServer(host.input, Checked(out, gate), { check(live) }, info, waits) { line ->
             diagnostics.line("$PROGRAM: $line")
         }
         val ended = server.serve()
@@ -100,12 +106,13 @@ internal class McpCommand(private val out: PrintStream, private val host: Host) 
             Ended.OUTPUT_FAILED -> "cannot write to standard output"
             // The check in progress is interrupted, which stops its child.
             Ended.OUTPUT_BLOCKED -> "standard output blocked"
+            Ended.CHECK_STUCK -> "the check did not stop when interrupted"
         }
         reason?.let { diagnostics.line("$PROGRAM: $it") }
         diagnostics.close()
         throw when (ended) {
             Ended.INPUT_CLOSED -> ProgramResult(EXIT_OK)
-            Ended.INPUT_FAILED -> ProgramResult(EXIT_ERROR)
+            Ended.INPUT_FAILED, Ended.CHECK_STUCK -> ProgramResult(EXIT_ERROR)
             Ended.OUTPUT_FAILED, Ended.OUTPUT_BLOCKED -> OutputLost()
         }
     }
@@ -118,12 +125,18 @@ internal class McpCommand(private val out: PrintStream, private val host: Host) 
         try {
             // Once the JVM shuts down, a closed transport starts no child.
             if (!live.open(target)) target.close()
-            val interval = (intervalMs ?: DEFAULT_INTERVAL_MS).toLong()
-            return runCheck(transport.collector(target), samples ?: DEFAULT_SAMPLES, interval, host.pause)
+            return runCheck(transport.collector(target), sampleCount, interval, host.pause)
         } finally {
             live.close(target)
             target.close()
         }
+    }
+
+    // The longest a check runs: [timeout] for each sample, or each directory of --from, and the
+    // pauses between the samples.
+    private fun checkNanos(timeout: Long): Long {
+        if (from.isNotEmpty()) return from.size * timeout
+        return sampleCount * timeout + (sampleCount - 1) * TimeUnit.MILLISECONDS.toNanos(interval)
     }
 
     private companion object {

@@ -16,20 +16,31 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
 /** Why [McpServer.serve] returned. */
-internal enum class Ended { INPUT_CLOSED, INPUT_FAILED, OUTPUT_FAILED, OUTPUT_BLOCKED }
+internal enum class Ended { INPUT_CLOSED, INPUT_FAILED, OUTPUT_FAILED, OUTPUT_BLOCKED, CHECK_STUCK }
+
+/**
+ * The longest waits of [McpServer], in nanoseconds.
+ *
+ * @property output for a message to be written and flushed. Past it, the server stops as on a
+ *   failed write, and [McpServer.serve] returns [Ended.OUTPUT_BLOCKED].
+ * @property check for a check to end, from its start. Past it, the check is interrupted and its
+ *   call gets an error result.
+ * @property stop for a check interrupted past [check] to end. Past it, the server stops, and
+ *   [McpServer.serve] returns [Ended.CHECK_STUCK].
+ */
+internal class Waits(val output: Long, val check: Long, val stop: Long)
 
 /**
  * A Model Context Protocol server with the single tool [CheckTool], a JSON-RPC message on each
  * line of [input] and [output]. Three threads share a short queue: a reader of [input], which
  * nobody waits for; the thread that calls [serve], which keeps the state; and the thread of the
  * check in progress, at most one. A fourth thread writes each message to [output], and the thread
- * that serves waits for it within [outputWaitNanos]. A call that arrives during a check gets an
- * error result. A cancelled check is interrupted and gets no answer.
+ * that serves waits for it within [Waits.output]. A call that arrives during a check gets an
+ * error result, until the check ends: a check interrupted past [Waits.check] holds its place until
+ * then too. A cancelled check is interrupted and gets no answer.
  *
  * @param output a write that fails throws an IOException.
  * @param check runs the check, and returns early if its thread is interrupted.
- * @param outputWaitNanos the longest wait for a message to be written and flushed. Past it, the
- *   server stops as on a failed write, and [serve] returns [Ended.OUTPUT_BLOCKED].
  * @param log takes a line for standard error, and does not wait for it to be written: a client may
  *   read no standard error. Called only by the thread that serves.
  */
@@ -38,7 +49,7 @@ internal class McpServer(
     private val output: OutputStream,
     private val check: () -> Report,
     info: ServerInfo,
-    private val outputWaitNanos: Long,
+    private val waits: Waits,
     private val log: (String) -> Unit,
 ) {
     private val protocol = Protocol(info)
@@ -59,8 +70,8 @@ internal class McpServer(
 
     /**
      * Serves until the input ends and the check in progress is answered, or until a read or a
-     * write fails, or a write does not end in time: then the check in progress is interrupted.
-     * Called once.
+     * write fails, a write does not end in time, or a check does not end in time once interrupted:
+     * then the check in progress is interrupted. Called once.
      */
     fun serve(): Ended {
         val reader = Thread(::read, "mcp-input")
@@ -77,7 +88,7 @@ internal class McpServer(
     private fun loop(): Ended {
         while (!inputEnded || running != null) {
             try {
-                val event: Event = events.take()
+                val event = take() ?: return Ended.CHECK_STUCK
                 when (event) {
                     is Event.Line -> line(event.bytes)
                     Event.TooLong -> withoutId(TOO_LONG)
@@ -140,7 +151,7 @@ internal class McpServer(
     // A single check at a time: a call during another gets an error result at once.
     private fun call(call: Answer.Call) {
         if (running != null) return write(result(call.id, CheckTool.BUSY, call.era))
-        val next = Running(call.id, call.era)
+        val next = Running(call.id, call.era, System.nanoTime() + waits.check)
         try {
             next.thread = Thread({ perform(next) }, "mcp-check")
             next.thread.isDaemon = true
@@ -165,7 +176,7 @@ internal class McpServer(
     private fun done(done: Event.Done) {
         running = null
         val call = done.call
-        if (call.cancelled) return
+        if (call.cancelled || call.overdue) return
         val text = done.text
         if (text != null) {
             write(result(call.id, text, call.era))
@@ -226,6 +237,25 @@ internal class McpServer(
         }
     }
 
+    // The next event. A check past its deadline is interrupted and its call answered with an
+    // error, once; null if it still runs when the wait for its end has passed too.
+    private fun take(): Event? {
+        val call = running ?: return events.take()
+        if (System.nanoTime() - call.deadline >= 0) {
+            if (call.overdue) return null
+            overdue(call)
+        }
+        return events.poll(call.deadline - System.nanoTime(), TimeUnit.NANOSECONDS) ?: take()
+    }
+
+    // Its Done gets no answer: the call has had its error, unless it was cancelled.
+    private fun overdue(call: Running) {
+        call.overdue = true
+        call.deadline = System.nanoTime() + waits.stop
+        call.thread.interrupt()
+        if (!call.cancelled) write(result(call.id, CheckTool.TOO_LONG, call.era))
+    }
+
     // An exception is a failed read. An Error, such as running out of memory, ends the server.
     private fun inputFailed(error: Throwable): Ended = if (error is Exception) Ended.INPUT_FAILED else throw error
 
@@ -241,7 +271,7 @@ internal class McpServer(
     private fun result(id: JsonPrimitive, text: ToolText, era: Era): ByteArray =
         wire(JsonRpc.result(id, protocol.toolResult(text, era)))
 
-    // On the thread of the writes, waited for within outputWaitNanos: a client that stops reading
+    // On the thread of the writes, waited for within Waits.output: a client that stops reading
     // cannot hold the thread that serves. Throws what the write threw, or Blocked once the wait
     // runs out: the write goes on, and nothing else is written.
     private fun write(bytes: ByteArray) {
@@ -251,7 +281,7 @@ internal class McpServer(
         }
         writer.execute(written)
         try {
-            written.get(outputWaitNanos, TimeUnit.NANOSECONDS)
+            written.get(waits.output, TimeUnit.NANOSECONDS)
         } catch (e: ExecutionException) {
             throw e.cause ?: e
         } catch (ignored: TimeoutException) {
@@ -263,13 +293,16 @@ internal class McpServer(
 
     private fun internalError(e: Throwable?): String = "internal error: " + PidinText.printable(e.toString())
 
-    /** A call whose check runs. Used only by the thread that serves. */
-    private class Running(val id: JsonPrimitive, val era: Era) {
+    /** A call whose check runs, with its [deadline] from System.nanoTime. Used only by the thread that serves. */
+    private class Running(val id: JsonPrimitive, val era: Era, var deadline: Long) {
         lateinit var thread: Thread
         var cancelled = false
+
+        // Interrupted past Waits.check: [deadline] is then the end of the wait for its end.
+        var overdue = false
     }
 
-    /** A write that did not end within outputWaitNanos. */
+    /** A write that did not end within Waits.output. */
     private class Blocked : IOException()
 
     private sealed interface Event {

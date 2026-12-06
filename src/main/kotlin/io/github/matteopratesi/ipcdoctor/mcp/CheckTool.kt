@@ -50,6 +50,7 @@ internal object CheckTool {
     val ARGUMENTS = ToolText("ERROR: $NAME takes no arguments", isError = true)
     val BUSY = ToolText("ERROR: a check is already running", isError = true)
     val OUT_OF_MEMORY = ToolText("ERROR: out of memory", isError = true)
+    val TOO_LONG = ToolText("ERROR: the check did not end within its limit", isError = true)
 
     /**
      * The text that check prints for [report], `ERROR: <reason>` if the check failed, then the

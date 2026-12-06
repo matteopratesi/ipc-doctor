@@ -23,6 +23,7 @@ import java.io.PrintStream
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -222,6 +223,38 @@ class McpCliTest {
     }
 
     @Test
+    fun checkThatDoesNotStop() {
+        // A pause between two samples that an interrupt does not end, as a read of a capture on a
+        // mount that does not answer. The check has the value of --timeout for each sample: past
+        // that its call gets an error, and the server exits once the check has had the value of
+        // --timeout more to stop.
+        val release = CountDownLatch(1)
+        val host = Host(
+            sshProgram = NO_SSH,
+            pause = { awaitUninterruptibly(release) },
+            onShutdown = { hooks += it },
+            input = Feed(),
+        )
+        val replay = replay("ok-idle")
+        val args = listOf("--ssh-command", "$replay", "--samples", "2", "--interval-ms", "0", "--timeout", "5")
+        Running(args, host).use { mcp ->
+            mcp.start()
+            try {
+                mcp.send(INIT, CALL)
+                assertEquals(JsonPrimitive(1), mcp.next()["id"])
+                val result = mcp.next().result()
+                assertEquals("ERROR: the check did not end within its limit", result.text())
+                assertEquals(JsonPrimitive(true), result["isError"])
+                assertEquals(2, mcp.status())
+                assertEquals("ipcdoctor: the check did not stop when interrupted\n", mcp.err())
+                assertEquals(1, runs())
+            } finally {
+                release.countDown()
+            }
+        }
+    }
+
+    @Test
     fun hookOnceForManyCalls() {
         running(listOf("--from", "$TESTDATA/ok-idle")).use { mcp ->
             mcp.send(INIT)
@@ -359,8 +392,11 @@ class McpCliTest {
         /** Ends the input, then waits for the exit status. */
         fun end(): Int {
             feed.end()
-            return task.get(WAIT_SECONDS, TimeUnit.SECONDS)
+            return status()
         }
+
+        /** Waits for the exit status. */
+        fun status(): Int = task.get(WAIT_SECONDS, TimeUnit.SECONDS)
 
         fun err(): String = synchronized(err) { err.toString(Charsets.UTF_8) }
 
@@ -415,6 +451,22 @@ class McpCliTest {
     }
 
     private fun runs(): Int = Files.readAllLines(dir.resolve("runs")).size
+
+    // Waits for [latch] whatever the interrupts, within the bound of a test, then sets the
+    // interrupt flag again if there was one.
+    private fun awaitUninterruptibly(latch: CountDownLatch) {
+        var waited = false
+        var interrupted = false
+        while (!waited) {
+            try {
+                latch.await(WAIT_SECONDS, TimeUnit.SECONDS)
+                waited = true
+            } catch (ignored: InterruptedException) {
+                interrupted = true
+            }
+        }
+        if (interrupted) Thread.currentThread().interrupt()
+    }
 
     private companion object {
         val TESTDATA: String = System.getProperty("ipcd.testdata", "testdata/pidin")
