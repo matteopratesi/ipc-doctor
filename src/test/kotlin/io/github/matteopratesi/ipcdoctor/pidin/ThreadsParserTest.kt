@@ -421,6 +421,31 @@ class ThreadsParserTest {
         val filled = parse(text(listOf(HEADER, exact)), verbose = true)
         assertEquals(Wait.OnMutex("0x560d0cb010", 1, 3, 0), filled.thread(1, 2).wait)
         assertEquals(emptyList(), filled.warnings)
+        // Spaces after the count, not seen in a capture, leave the value whole.
+        val padded = wide(22540310, 1, "audio-srv", "rx-0", "MUTEX", "(0x406e84d008) self(22540310)-03 #0")
+        assertEquals(WIDE_HEADER.length, padded.length)
+        val spaces = parse(text(listOf(WIDE_HEADER, padded)), verbose = true)
+        assertEquals(Wait.OnMutex("0x406e84d008", 22540310, 3, 0), spaces.thread(22540310, 1).wait)
+        assertEquals(emptyList(), spaces.warnings)
+    }
+
+    @Test
+    fun verboseMutexValueWithoutItsCountMayBeCut() {
+        // pidin -v ends every MUTEX value with its count. A line cut in the middle of the file, as no pidin
+        // writes it, may end inside the tid: "-0" of "-03".
+        val narrow = line(22540310, 1, "audio-srv", "rx-0", "MUTEX", "(0x406e84d008) self(22540310)-03 #0")
+        val cases = listOf(
+            Triple(WIDE_HEADER, WIDE_MUTEX.dropLast(4), "(0x406e84d008) self(22540310)-0"),
+            Triple(WIDE_HEADER, WIDE_MUTEX.dropLast(1), "(0x406e84d008) self(22540310)-03 #"),
+            // Longer than the header with Blocked 28 wide.
+            Triple(HEADER, narrow.dropLast(4), "(0x406e84d008) self(22540310)-0"),
+        )
+        for ((header, cut, blocked) in cases) {
+            val parsed = parse(text(listOf(header, cut, PROCNTO)), verbose = true)
+            assertEquals(SourceStatus.OK, parsed.status, cut)
+            assertEquals(Wait.OnMutex("0x406e84d008"), parsed.thread(22540310, 1).wait, cut)
+            assertEquals(listOf("threads-v.txt:2: MUTEX owner pid may be cut: '$blocked'"), parsed.warnings, cut)
+        }
     }
 
     @Test

@@ -27,6 +27,9 @@ object ThreadsParser {
     private val PID = Regex("""^ *(?<pid>\d+) """)
     private val STATE = Regex("""[A-Z0-9_?]+""")
 
+    // The end of every MUTEX value of pidin -v: the count, " #0" in all the captures.
+    private val MUTEX_COUNT = Regex(""" #\d+\z""")
+
     /** The states seen in `pidin` output. None is the start of another, so one that ends a line is whole. */
     internal val WHOLE_STATES = setOf(
         ThreadState.RECEIVE,
@@ -117,12 +120,13 @@ object ThreadsParser {
             val text = line.text
             val blocked = PidinText.clean(slice(text, columns.blocked + shift, text.length))
             // pidin pads every line to the header: a shorter one lost its end. With -v it writes a MUTEX
-            // value whole, neither cut nor padded: the length of that line says nothing. Past the header,
-            // which stops at 155 characters, nothing shows where a SEND or REPLY value was cut. A last line
-            // without a line end may have lost its end, whatever its length.
+            // value whole, neither cut nor padded: the length of that line says nothing, and the value is
+            // whole only when it ends with its count. Past the header, which stops at 155 characters,
+            // nothing shows where a SEND or REPLY value was cut. A last line without a line end may have
+            // lost its end, whatever its length.
             val unpadded = verbose && state == ThreadState.MUTEX
             val longer = columns.padded && text.length > columns.length + shift
-            val short = !unpadded && !text.endsWith(' ') && !longer
+            val short = if (unpadded) !MUTEX_COUNT.containsMatchIn(blocked) else !text.endsWith(' ') && !longer
             val sendOrReply = state == ThreadState.SEND || state == ThreadState.REPLY
             val cut = short || (longer && sendOrReply) || !line.terminated
             val parsed = BlockedParser.parse(state, PidinText.utf8(blocked), cut, verbose)
