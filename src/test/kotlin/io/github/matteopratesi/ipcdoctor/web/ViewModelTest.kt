@@ -96,7 +96,7 @@ class ViewModelTest {
             listOf("Process", "audio-srv 6508566"),
             listOf("Thread", "1 \"rx-0\""),
             listOf("State", "REPLY"),
-            listOf("Blocked", "config-srv(6524951) 2s-1-1s"),
+            listOf("Blocked (pidin)", "config-srv(6524951) 2s-1-1s"),
             listOf("Waits for", "config-srv 6524951, channel 1 (SendQ 0, ReceiveQ 0, ReplyQ 1)"),
             listOf("Result", "in a confirmed cycle"),
         )
@@ -118,7 +118,7 @@ class ViewModelTest {
             listOf("Channel", "1"),
             listOf("Queues", "SendQ 1, ReceiveQ 0, ReplyQ 1"),
             listOf("Channel flags", "0000004a"),
-            listOf("Connection", "1s <audio-srv>:1"),
+            listOf("Connection (pidin fds)", "1s <audio-srv>:1"),
             listOf("Result", "blocked behind a cycle"),
         )
         assertEquals(victim, edge(state, "w-6541336-1-p-6508566").data.detail)
@@ -580,11 +580,12 @@ class ViewModelTest {
         val more = raw.copy(fds = RawSource.Text(fds.substring(0, at) + extra + fds.substring(at)))
         val detail = edge(Views(1).add(SnapshotBuilder.build(more)), "w-6541336-1-p-6508566").data.detail
         val connections = (listOf(1) + (23..29)).map { "${it}s <audio-srv>:1" } + "and 4 more"
-        assertEquals(connections.map { listOf("Connection", it) }, detail.filter { it[0] == "Connection" })
+        val rows = connections.map { listOf("Connection (pidin fds)", it) }
+        assertEquals(rows, detail.filter { it[0] == ViewDetail.CONNECTION })
         assertEquals(listOf("Channel flags", "0000004a"), detail[5])
         // The edges of the scenario as they were.
         val before = edge(Views(1).add(capture("msg-deadlock")), "w-6541336-1-p-6508566").data.detail
-        assertEquals(before.filter { it[0] != "Connection" }, detail.filter { it[0] != "Connection" })
+        assertEquals(before.filter { it[0] != ViewDetail.CONNECTION }, detail.filter { it[0] != ViewDetail.CONNECTION })
     }
 
     // A line of pidin fds for a side-channel connection of [fd] to [server].
