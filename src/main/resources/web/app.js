@@ -6,6 +6,9 @@
   const STATE_URL = '/api/state';
   const EVENTS_URL = '/events';
   const POLL_MS = 1000;
+  // While the page polls, it tries the stream again after this many polls in a row that succeed:
+  // a page left out of the stream gets it back once a place is free.
+  const STREAM_RETRY_POLLS = 30;
   const FIT_PADDING = 32;
   // A fit zooms in no further: with a few nodes the titles would be too large.
   const FIT_MAX_ZOOM = 1.25;
@@ -472,22 +475,23 @@
     return response.text();
   }
 
-  // Polling, once the stream is closed for good. A poll that fails, then one that succeeds: the
-  // server is back, and the stream opens again.
-  function poll(failed) {
+  // Polling, once the stream is closed for good, [done] polls in a row after the stream closed or
+  // the last failure. A poll that fails, then one that succeeds: the server is back, and the stream
+  // opens again. So it does after STREAM_RETRY_POLLS polls that succeed.
+  function poll(failed, done) {
     fetch(STATE_URL, { cache: 'no-store' })
       .then(readText)
       .then((text) => {
         receive(text);
-        if (failed) {
+        if (failed || done + 1 >= STREAM_RETRY_POLLS) {
           listen();
         } else {
-          window.setTimeout(() => poll(false), POLL_MS);
+          window.setTimeout(() => poll(false, done + 1), POLL_MS);
         }
       })
       .catch(() => {
         showDisconnected();
-        window.setTimeout(() => poll(true), POLL_MS);
+        window.setTimeout(() => poll(true, 0), POLL_MS);
       });
   }
 
@@ -498,7 +502,7 @@
     events.addEventListener('state', (event) => receive(event.data));
     events.addEventListener('error', () => {
       if (events.readyState === EventSource.CLOSED) {
-        poll(false);
+        poll(false, 0);
       } else {
         showDisconnected();
       }
