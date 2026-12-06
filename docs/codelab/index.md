@@ -77,7 +77,7 @@ Build the demo programs, copy them to the target and build the host tool:
 ./gw installDist
 ```
 
-`build-demo.sh` builds the programs with `qcc` into `demo/build/x86_64/`, with the SDP environment from `~/qnx800/qnxsdp-env.sh` or from `QNX_ENV`. `deploy-demo.sh` copies them to `/tmp/ipcd` on the target, checks each copy and prints a line for each:
+`build-demo.sh` builds the programs with `qcc` into `demo/build/x86_64/`, with the SDP environment from `~/qnx800/qnxsdp-env.sh`. If the SDP is installed elsewhere, set the environment variable `QNX_ENV` to the path of its `qnxsdp-env.sh`. `deploy-demo.sh` copies them to `/tmp/ipcd` on the target, checks each copy and prints a line for each:
 
 ```text
 deployed /tmp/ipcd/audio-srv
