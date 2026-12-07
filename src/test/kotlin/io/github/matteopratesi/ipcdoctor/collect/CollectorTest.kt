@@ -145,8 +145,8 @@ class CollectorTest {
         // What ssh writes before the cause when the key of the host has changed.
         val HOST_KEY_BANNER = "@".repeat(59) + "\n@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\n" + "@".repeat(59)
         const val STRICT = "Host key for t has changed and you have requested strict checking."
-        const val BAD_OPTION = "/home/u/.ssh/config: line 3: Bad configuration option: forwardagnet"
-        const val TERMINATING = "/home/u/.ssh/config: terminating, 1 bad configuration options"
+        const val BAD_OPTION = "/etc/ssh/ssh_config: line 3: Bad configuration option: forwardagnet"
+        const val TERMINATING = "/etc/ssh/ssh_config: terminating, 1 bad configuration options"
         val CLOCK: Instant = Instant.parse("2026-12-05T10:15:30.123456Z")
         val THREADS = Files.readString(TESTDATA.resolve("ok-idle/threads-v.txt"), Charsets.ISO_8859_1)
     }
