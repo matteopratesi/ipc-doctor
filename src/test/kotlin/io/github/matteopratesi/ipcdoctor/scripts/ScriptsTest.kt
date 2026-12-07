@@ -40,7 +40,8 @@ class ScriptsTest {
         val bin = Files.createDirectory(dir.resolve("bin"))
         val script = "${SCRIPTS.resolve("check-repo-clean.sh")}"
         assertEquals(Exit(1, "", "check-repo-clean: file not found in PATH\n"), bash(ROOT, mapOf("PATH" to "$bin"), script, "HEAD"))
-        Files.createSymbolicLink(bin.resolve("file"), onPath("file"))
+        Files.writeString(bin.resolve("file"), "#!/bin/sh\nexit 0\n")
+        assertTrue(bin.resolve("file").toFile().setExecutable(true))
         assertEquals(Exit(1, "", "check-repo-clean: grep not found in PATH\n"), bash(ROOT, mapOf("PATH" to "$bin"), script, "HEAD"))
     }
 
