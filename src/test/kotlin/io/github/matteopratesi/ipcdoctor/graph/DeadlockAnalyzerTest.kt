@@ -746,6 +746,32 @@ class DeadlockAnalyzerTest {
     }
 
     @Test
+    fun analysisWithoutExplanations() {
+        val waiters = 1000
+        val snapshots = listOf(
+            // As in analysisGrowsLinearly.
+            snapshot(
+                process(10, "clients", *Array(waiters) { reply(it + 1, 20) }),
+                process(20, "server", *Array(waiters) { mutex(it + 1, 30, 1) }),
+                process(30, "owner", reply(1, 20)),
+            ),
+            // Two cycles, one with victims, and a SEND that no thread receives.
+            snapshot(
+                process(10, "a", mutex(1, 10, 2), mutex(2, 10, 1)),
+                process(20, "b", mutex(1, 20, 2), mutex(2, 20, 1), send(3, 40)),
+                process(30, "behind", reply(1, 10), join(2, 1)),
+                process(40, "server", other(1, "NANOSLEEP")),
+            ),
+        )
+        for (snapshot in snapshots) {
+            val full = DeadlockAnalyzer.analyze(snapshot)
+            val bare = DeadlockAnalyzer.analyze(snapshot, explain = false)
+            assertEquals(full.copy(cycles = full.cycles.map { it.copy(explanation = emptyList()) }), bare)
+            assertEquals(full.cycles.sumOf { it.threads.size + 1 }, full.cycles.sumOf { it.explanation.size })
+        }
+    }
+
+    @Test
     fun longChainOfJoins() {
         // Thread k joins thread k + 1; the last two wait for each other's mutex.
         val count = 100_000

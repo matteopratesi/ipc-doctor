@@ -28,7 +28,11 @@ fun runCheck(source: SampleSource, samples: Int, intervalMs: Long, pause: (Long)
         val sample = if (Thread.currentThread().isInterrupted) NOT_TAKEN else source.sample(seq.toLong())
         when (sample) {
             is Sample.Failed -> failure = sample.reason
-            is Sample.Taken -> report = tracker.add(DeadlockAnalyzer.analyze(sample.snapshot), sample.notes)
+            is Sample.Taken -> {
+                // Only the report of the last sample is returned: the cycles of the others need no explanation.
+                val analysis = DeadlockAnalyzer.analyze(sample.snapshot, explain = seq == samples)
+                report = tracker.add(analysis, sample.notes)
+            }
         }
         if (failure == null && seq < samples && !rest(pause, intervalMs)) failure = INTERRUPTED
         seq++
