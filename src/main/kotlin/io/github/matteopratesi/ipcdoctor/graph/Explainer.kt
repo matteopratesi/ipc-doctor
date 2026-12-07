@@ -134,7 +134,10 @@ internal class Why(private val graph: WaitGraph) {
 object Explainer {
     const val MAX_LISTED = 20
 
-    fun text(report: Report): String {
+    fun text(report: Report): String = lines(report).joinToString("\n", postfix = "\n") { PidinText.printable(it) }
+
+    /** The lines of [text] before [PidinText.printable]: as many, each as long. */
+    internal fun lines(report: Report): List<String> {
         val lines = ArrayList<String>()
         lines += when (report.verdict) {
             Verdict.DEADLOCK -> "DEADLOCK: ${count(report.deadlocks.size, "cycle")}"
@@ -152,7 +155,7 @@ object Explainer {
         }
         if (report.verdict == Verdict.OK) waits(lines, report)
         if (report.unconfirmed.isNotEmpty()) lines += listOf("", "Run the check again to confirm.")
-        return lines.joinToString("\n", postfix = "\n") { PidinText.printable(it) }
+        return lines
     }
 
     private fun cycle(lines: MutableList<String>, title: String, deadlock: Deadlock) {

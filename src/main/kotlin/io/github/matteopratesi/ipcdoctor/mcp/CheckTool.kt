@@ -59,7 +59,7 @@ internal object CheckTool {
      * text is at most [MAX_TEXT_CHARS] chars and does not end with a newline.
      */
     fun text(report: Report): ToolText {
-        val lines = Explainer.text(report).removeSuffix("\n").split('\n').toMutableList()
+        val lines = Explainer.lines(report).toMutableList()
         // A list that the report cut ends with its own count of the others: not a warning.
         val notShown = report.warningsNotShown
         val warnings = if (notShown > 0) report.warnings.dropLast(1) else report.warnings
@@ -72,8 +72,9 @@ internal object CheckTool {
         return ToolText(join(lines), isError = report.verdict == Verdict.ERROR)
     }
 
-    // The lines, each printable, within MAX_TEXT_CHARS: the whole lines that fit, then a count of
-    // the others. A first line that does not fit is cut, and ends with CUT.
+    // The lines within MAX_TEXT_CHARS, each through PidinText.printable: the whole lines that fit,
+    // then a count of the others. A first line that does not fit is cut, and ends with CUT. The
+    // lines come as they are: this is the only place where the text of a result is made printable.
     private fun join(lines: List<String>): String {
         if (lines.sumOf { it.length.toLong() } + lines.size - 1 <= MAX_TEXT_CHARS) {
             return lines.joinToString("\n", transform = PidinText::printable)
