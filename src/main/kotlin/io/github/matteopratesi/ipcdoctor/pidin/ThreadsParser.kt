@@ -130,7 +130,8 @@ object ThreadsParser {
             val sendOrReply = state == ThreadState.SEND || state == ThreadState.REPLY
             val cut = short || (longer && sendOrReply && !text.endsWith(' ')) || !line.terminated
             val parsed = BlockedParser.parse(state, PidinText.utf8(blocked), cut, verbose)
-            parsed.warning?.let { warnings.add(line, it, blocked) }
+            // An empty value does not say which thread the warning is about: the row does.
+            parsed.warning?.let { warnings.add(line, it, blocked.ifEmpty { text.trimEnd() }) }
             val name = field(text, columns.threadName + shift, columns.state + shift)
             val process = processes.getOrPut(pid) {
                 ProcessRows(field(text, columns.name + shift, columns.threadName + shift))

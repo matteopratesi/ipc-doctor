@@ -51,6 +51,20 @@ class ThreadsParserTest {
     }
 
     @Test
+    fun emptyValueShowsTheRow() {
+        // The ssh session that carries the sample, seen by pidin -v in REPLY without a value.
+        val session = wide(14118930, 1, "sshd-session", "1", "REPLY", "")
+        val parsed = parse(text(listOf(WIDE_HEADER, WIDE_PROCNTO, session)), verbose = true)
+        assertEquals(SourceStatus.OK, parsed.status)
+        assertEquals(null, parsed.thread(14118930, 1).wait)
+        val row = "14118930   1 sshd-session       1                    REPLY"
+        assertEquals(listOf("threads-v.txt:3: REPLY without a value: '$row'"), parsed.warnings)
+        // A value that is not empty is still shown alone.
+        val cut = parse(text(listOf(HEADER, PROCNTO, line(7, 1, "a", "b", "SEND", "x"))))
+        assertEquals(listOf("threads.txt:3: SEND value not understood: 'x'"), cut.warnings)
+    }
+
+    @Test
     fun crlfReadsLikeLf() {
         val lf = text(SAMPLE)
         assertEquals(parse(lf), parse(lf.replace("\n", "\r\n")))
