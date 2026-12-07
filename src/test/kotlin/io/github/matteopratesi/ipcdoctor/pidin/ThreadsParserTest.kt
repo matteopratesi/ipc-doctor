@@ -43,6 +43,14 @@ class ThreadsParserTest {
     }
 
     @Test
+    fun headerPastTheLongestLine() {
+        val long = HEADER.trimEnd(' ').padEnd(PidinText.MAX_LINE_LENGTH + 1)
+        val parsed = parse(text(listOf(long, PROCNTO)))
+        assertEquals(SourceStatus.ERROR, parsed.status)
+        assertTrue(parsed.warnings.single().startsWith("threads.txt:1: unexpected header: "))
+    }
+
+    @Test
     fun defaultFormatIsRejected() {
         val default = "     pid tid name                         prio STATE          Blocked                     "
         val parsed = parse(text(listOf(default, "       1   1 /proc/boot/procnto-smp-instr   0f READY")))
@@ -284,6 +292,11 @@ class ThreadsParserTest {
         assertEquals(SourceStatus.OK, parsed.status)
         assertEquals(emptyList(), parsed.warnings)
         assertEquals(2, parsed.rows)
+        // A copy past the longest line is a line too long, not a copy.
+        val tooLong = parse(text(listOf(HEADER, PROCNTO, long + " ", SAMPLE[2])))
+        assertEquals(SourceStatus.PARTIAL, tooLong.status)
+        assertEquals(2, tooLong.rows)
+        assertTrue(tooLong.warnings.single().startsWith("threads.txt:3: line longer than 4096 characters: '"))
     }
 
     @Test
