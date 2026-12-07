@@ -197,13 +197,16 @@ private class Drain(private val input: InputStream, private val max: Int, privat
  * Stops a child and the descendants it still has, and waits for them within a bound. An interrupt
  * does not cut a wait short: the interrupt flag is set again at its end.
  */
-private object Stop {
+internal object Stop {
     val READER_WAIT_NANOS: Long = TimeUnit.SECONDS.toNanos(2)
     private val TERM_WAIT_NANOS: Long = TimeUnit.SECONDS.toNanos(2)
     private val KILL_WAIT_NANOS: Long = TimeUnit.SECONDS.toNanos(2)
 
     /** SIGTERM to the child and the descendants it still has, then SIGKILL to those alive. Never throws. */
     fun process(process: Process) {
+        // Once the child has exited and been reaped, its pid may belong to another process: the descendants
+        // listed by pid would be those of that process.
+        if (!process.isAlive) return
         // Listed while the child is alive: once it is gone, its children are no longer its descendants.
         val handles = process.descendants().toList() + process.toHandle()
         for (handle in handles) handle.destroy()

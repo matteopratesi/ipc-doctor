@@ -2,6 +2,8 @@
 package io.github.matteopratesi.ipcdoctor.collect
 
 import org.junit.jupiter.api.io.TempDir
+import java.io.InputStream
+import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.CountDownLatch
@@ -23,6 +25,23 @@ class ProcessTransportTest {
         val three = script("three", "echo partial; exit 3")
         assertEquals(TransportResult.Exited(3, "partial\n", ""), ProcessTransport(listOf("$three")).run("x", LIMITS))
         assertEquals("three", ProcessTransport(listOf("$three")).program)
+    }
+
+    @Test
+    fun childThatHasExited() {
+        // Its pid may have gone to another process: nothing is listed or stopped by pid.
+        val exited = object : Process() {
+            override fun isAlive() = false
+            override fun descendants() = throw AssertionError("descendants listed")
+            override fun toHandle() = throw AssertionError("handle taken")
+            override fun getOutputStream() = OutputStream.nullOutputStream()
+            override fun getInputStream() = InputStream.nullInputStream()
+            override fun getErrorStream() = InputStream.nullInputStream()
+            override fun waitFor() = 0
+            override fun exitValue() = 0
+            override fun destroy() = throw AssertionError("destroyed")
+        }
+        Stop.process(exited)
     }
 
     @Test
