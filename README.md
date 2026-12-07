@@ -288,6 +288,8 @@ Exit status:
 
 An error wins over a deadlock. A signal, such as Ctrl-C, ends the check with 128 plus the signal number: no new write begins, a write already in progress may finish within a short wait, and the child and the descendants it still has get SIGTERM, then SIGKILL. A process left in the background by the child, or by a descendant, that already exited is not stopped: a `--ssh-command` script must end with `exec ssh ...`, as `~/qnx-ssh` in [Full demo on QNX OS 8.0](#full-demo-on-qnx-os-80).
 
+For every command, the start script and the Java launcher exit with 1 when the tool cannot start, as with no `java` or a runtime older than 21: standard output is then empty. A script that must tell this from a deadlock checks that the text starts with `DEADLOCK`, or reads `verdict` in the JSON report.
+
 ## Watch
 
 ```text
