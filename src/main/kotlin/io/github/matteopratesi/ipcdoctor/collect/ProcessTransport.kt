@@ -46,7 +46,8 @@ class ProcessTransport(private val argv: List<String>) : Transport {
                 val result = Child(start.process, limits, deadline).result()
                 if (lock.withLock { closed }) TransportResult.TimedOut(result.stderr) else result
             } finally {
-                Stop.process(start.process)
+                // A child that exited has no descendants left to stop.
+                if (start.process.isAlive) Stop.process(start.process)
                 lock.withLock { current = null }
             }
         }

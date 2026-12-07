@@ -28,7 +28,8 @@ data class Analysis(
  *
  * @property threads by pid and tid.
  * @property victims blocked threads that wait, directly or not, for this cycle and for no nearer one.
- * @property explanation one line per thread of the cycle, then a closing line.
+ * @property explanation one line per thread of the cycle, then a closing line; empty if
+ *   [DeadlockAnalyzer.analyze] did not explain the cycles.
  */
 data class Cycle(val threads: List<BlockedWait>, val victims: List<BlockedWait>, val explanation: List<String>)
 
@@ -37,12 +38,13 @@ data class Cycle(val threads: List<BlockedWait>, val victims: List<BlockedWait>,
  * The work grows linearly with the number of threads, without recursion. Pure: it reads only [Snapshot].
  */
 object DeadlockAnalyzer {
-    fun analyze(snapshot: Snapshot): Analysis {
+    /** Without [explain], the same analysis with an empty [Cycle.explanation]. */
+    fun analyze(snapshot: Snapshot, explain: Boolean = true): Analysis {
         val graph = WaitGraph.of(snapshot)
         val blocked = Fixpoint(graph).run()
         val cycles = Components(graph, blocked).cycles()
         val owners = Victims(graph, blocked, cycles).owners()
-        return Results(graph, blocked, cycles, owners).analysis()
+        return Results(graph, blocked, cycles, owners).analysis(explain)
     }
 }
 
@@ -253,7 +255,7 @@ private class Results(
     private val targets = Targets(graph)
     private val waits = arrayOfNulls<BlockedWait>(graph.nodes.size)
 
-    fun analysis(): Analysis {
+    fun analysis(explain: Boolean): Analysis {
         for ((node, outcome) in graph.outcomes.withIndex()) {
             if (outcome != Outcome.Free && outcome != Outcome.Collector) waits[node] = wait(node, outcome)
         }
@@ -267,7 +269,7 @@ private class Results(
         }
         val why = Why(graph)
         val list = cycles.mapIndexed { k, cycle ->
-            Cycle(cycle.map { waits[it] }.filterNotNull(), victims[k], why.lines(cycle))
+            Cycle(cycle.map { waits[it] }.filterNotNull(), victims[k], if (explain) why.lines(cycle) else emptyList())
         }
         val all = waits.filterNotNull()
         val warnings = CappedWarnings { "$it more SEND waits that no thread receives" }

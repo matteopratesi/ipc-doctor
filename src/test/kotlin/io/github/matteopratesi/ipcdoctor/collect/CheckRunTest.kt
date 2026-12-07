@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.github.matteopratesi.ipcdoctor.collect
 
+import io.github.matteopratesi.ipcdoctor.graph.DeadlockAnalyzer
+import io.github.matteopratesi.ipcdoctor.graph.DeadlockTracker
 import io.github.matteopratesi.ipcdoctor.graph.Verdict
 import java.nio.file.Path
 import kotlin.test.AfterTest
@@ -35,6 +37,22 @@ class CheckRunTest {
         taken.clear()
         assertEquals("interrupted", runCheck(source, dirs.size, 0) {}.error)
         assertEquals(emptyList(), taken)
+    }
+
+    @Test
+    fun reportOfTheLastSample() {
+        for (samples in 1..3) {
+            val captures = CaptureDirSource(List(samples) { Path.of(TESTDATA, "msg-deadlock") })
+            val taken = mutableListOf<Sample.Taken>()
+            val source = SampleSource { seq -> captures.sample(seq).also { taken += it as Sample.Taken } }
+            val report = runCheck(source, samples, 0) {}
+            // The same samples, each analysed with its explanations.
+            val tracker = DeadlockTracker(samples)
+            val expected = taken.map { tracker.add(DeadlockAnalyzer.analyze(it.snapshot), it.notes) }.last()
+            assertEquals(expected, report, "$samples")
+            assertEquals(Verdict.DEADLOCK, report.verdict)
+            assertEquals(3, report.deadlocks.single().explanation.size)
+        }
     }
 
     private companion object {

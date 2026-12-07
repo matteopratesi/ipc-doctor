@@ -307,17 +307,24 @@
   }
 
   // The nodes move, and the view fits them, only when the view or its layout key changes. The
-  // state changes at every sample, for its number: the graph, often not, and then nothing is done.
+  // state changes at every sample, for its number: what is drawn, often not, and then nothing is
+  // done. The idle elements that the default view leaves out do not count.
   function drawGraph(graph) {
     const all = page.all.checked;
-    const text = (all ? 'all ' : 'active ') + JSON.stringify(graph);
+    const nodes = all ? graph.nodes : graph.nodes.filter(inView);
+    const edges = all ? graph.edges : graph.edges.filter(inView);
+    const key = all ? 'all ' + graph.layout.all : 'active ' + graph.layout.active;
+    // Before the first sample there is no graph at all.
+    const empty = !all && nodes.length === 0 && graph.nodes.length > 0;
+    // Each view places a node with its own position: that of the other view does not count. In the
+    // view of every process the shelves follow the pids of the idle processes too.
+    const unused = all ? 'at' : 'atAll';
+    const placed = nodes.map((node) => Object.assign({}, node, { [unused]: undefined }));
+    const text = key + ' ' + empty + ' ' + JSON.stringify([placed, edges]);
     if (text === shown.graph) {
       return;
     }
     shown.graph = text;
-    const nodes = all ? graph.nodes : graph.nodes.filter(inView);
-    const edges = all ? graph.edges : graph.edges.filter(inView);
-    const key = all ? 'all ' + graph.layout.all : 'active ' + graph.layout.active;
     const moved = key !== shown.key;
     cy.batch(() => {
       sync(nodes, edges);
@@ -329,8 +336,7 @@
     if (moved) {
       autoFit();
     }
-    // Before the first sample there is no graph at all.
-    page.empty.hidden = all || nodes.length > 0 || graph.nodes.length === 0;
+    page.empty.hidden = !empty;
   }
 
   function element(tag, className, text) {

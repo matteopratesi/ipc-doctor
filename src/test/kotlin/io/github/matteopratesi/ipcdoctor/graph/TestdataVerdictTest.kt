@@ -57,6 +57,19 @@ class TestdataVerdictTest {
     }
 
     @Test
+    fun theSameWithoutExplanations() {
+        for (scenario in OPEN.keys) {
+            for (verbose in listOf(true, false)) {
+                val snapshot = SnapshotBuilder.build(CaptureDir.read(TESTDATA.resolve(scenario), verbose))
+                val full = DeadlockAnalyzer.analyze(snapshot)
+                val bare = DeadlockAnalyzer.analyze(snapshot, explain = false)
+                val expected = full.copy(cycles = full.cycles.map { it.copy(explanation = emptyList()) })
+                assertEquals(expected, bare, "$scenario, $verbose")
+            }
+        }
+    }
+
+    @Test
     fun msgDeadlock() {
         for (verbose in listOf(true, false)) {
             val analysis = analyze("msg-deadlock", verbose)

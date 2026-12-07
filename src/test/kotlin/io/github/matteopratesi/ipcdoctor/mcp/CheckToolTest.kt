@@ -13,6 +13,8 @@ import io.github.matteopratesi.ipcdoctor.graph.Synthetic.process
 import io.github.matteopratesi.ipcdoctor.graph.Synthetic.snapshot
 import io.github.matteopratesi.ipcdoctor.graph.Verdict
 import io.github.matteopratesi.ipcdoctor.graph.reportJson
+import io.github.matteopratesi.ipcdoctor.model.ThreadInfo
+import io.github.matteopratesi.ipcdoctor.model.Wait
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -162,6 +164,43 @@ class CheckToolTest {
     }
 
     @Test
+    fun namesFromTheTarget() {
+        val one = nasty(1)
+        val text = CheckTool.text(one).text
+        assertClean(text)
+        assertEquals(Explainer.text(one).removeSuffix("\n"), text)
+        // Over the limit.
+        val many = nasty(300)
+        val all = Explainer.text(many).removeSuffix("\n").split('\n')
+        val cut = CheckTool.text(many).text
+        assertClean(cut)
+        assertTrue(cut.length <= CheckTool.MAX_TEXT_CHARS)
+        val lines = cut.split('\n')
+        val shown = lines.dropLast(1)
+        assertEquals(all.subList(0, shown.size), shown)
+        assertEquals("... ${all.size - shown.size} more lines not shown", lines.last())
+        // A first line over the limit.
+        val long = Report(verdict = Verdict.ERROR, samples = 0, confirmAfter = 2, error = NASTY.repeat(5000))
+        val first = CheckTool.text(long).text
+        assertClean(first)
+        assertTrue(first.length <= CheckTool.MAX_TEXT_CHARS)
+        assertEquals(Explainer.text(long).take(first.length - 3) + "...", first)
+    }
+
+    @Test
+    fun manyCyclesOfOneThread() {
+        val count = 20_000
+        val processes = Array(count) { process(1000 + it, "p$it", mutex(1, 1000 + it, 1)) }
+        val report = DeadlockTracker(1).add(DeadlockAnalyzer.analyze(snapshot(*processes)))
+        val all = Explainer.lines(report)
+        // The verdict, then for each cycle a blank line, its title, its thread, "Why:", why and the closing line.
+        assertEquals(6 * count + 1, all.size)
+        val lines = CheckTool.text(report).text.split('\n')
+        assertEquals(all.subList(0, lines.size - 1), lines.dropLast(1))
+        assertEquals("... ${all.size - lines.size + 1} more lines not shown", lines.last())
+    }
+
+    @Test
     fun linesUpToTheLimit() {
         val ok = check("ok-idle")
         // OK, the title of the waits, "Warnings:", then one line of each warning.
@@ -215,6 +254,17 @@ class CheckToolTest {
     private fun alone(error: String): Report =
         Report(verdict = Verdict.ERROR, samples = 0, confirmAfter = 1, error = error)
 
+    // [count] processes whose name and first thread end with NASTY, each with two threads that wait
+    // for the mutex that the other holds.
+    private fun nasty(count: Int): Report {
+        val processes = Array(count) {
+            val pid = 1000 + it
+            val first = ThreadInfo(1, "t1$NASTY", "MUTEX", "(0x1)", Wait.OnMutex("0x1", pid, 2))
+            process(pid, "p$it$NASTY", first, mutex(2, pid, 1, "0x2"))
+        }
+        return DeadlockTracker(1).add(DeadlockAnalyzer.analyze(snapshot(*processes)))
+    }
+
     private companion object {
         val TESTDATA: String = System.getProperty("ipcd.testdata", "testdata/pidin")
         val SCENARIOS = listOf(
@@ -222,6 +272,9 @@ class CheckToolTest {
             "mutex-deadlock-long-pid", "msg-deadlock-long-pid", "mixed-deadlock-long-pid",
         )
         const val TEXT_OK = "OK: no deadlock in 1 sample\nBlocking waits: none"
+
+        // An escape sequence, a newline and chars past ASCII, as names from the target may have.
+        const val NASTY = "\u001b[31m\né€😀"
 
         // A process whose two threads wait for the mutex that the other holds, and the same process idle.
         val CYCLE = snapshot(process(10, "a", mutex(1, 10, 2), mutex(2, 10, 1)))

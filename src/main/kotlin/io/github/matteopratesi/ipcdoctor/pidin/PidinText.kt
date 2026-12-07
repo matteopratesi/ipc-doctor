@@ -142,8 +142,10 @@ object PidinText {
     /** At most [MAX_EXCERPT] chars of [text], each outside 0x20-0x7E shown as '?'. */
     fun excerpt(text: String): String = printable(text.take(MAX_EXCERPT))
 
-    /** [text] with each char outside 0x20-0x7E shown as '?'. */
-    fun printable(text: String): String = buildString(text.length) {
+    /** [text] with each char outside 0x20-0x7E shown as '?'; [text] itself when it has none. */
+    fun printable(text: String): String = if (text.all { it in PRINTABLE }) text else masked(text)
+
+    private fun masked(text: String): String = buildString(text.length) {
         for (c in text) append(if (c in PRINTABLE) c else '?')
     }
 
