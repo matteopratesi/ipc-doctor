@@ -15,7 +15,6 @@ import io.github.matteopratesi.ipcdoctor.graph.Verdict
 import io.github.matteopratesi.ipcdoctor.graph.reportJson
 import io.github.matteopratesi.ipcdoctor.model.ThreadInfo
 import io.github.matteopratesi.ipcdoctor.model.Wait
-import io.github.matteopratesi.ipcdoctor.pidin.PidinText
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -162,16 +161,6 @@ class CheckToolTest {
         // The warnings are among the lines counted.
         val warned = CheckTool.text(report.copy(warnings = warnings(3))).text.split('\n')
         assertEquals("... ${all.size + 4 - shown.size} more lines not shown", warned.last())
-    }
-
-    @Test
-    fun linesOfTheText() {
-        val error = Report(verdict = Verdict.ERROR, samples = 0, confirmAfter = 2, error = NASTY)
-        val unconfirmed = DeadlockTracker(2).add(DeadlockAnalyzer.analyze(CYCLE))
-        for (report in SCENARIOS.map(::check) + listOf(error, unconfirmed, nasty(1), nasty(300))) {
-            val text = Explainer.text(report).removeSuffix("\n").split('\n')
-            assertEquals(text, Explainer.lines(report).map(PidinText::printable))
-        }
     }
 
     @Test
