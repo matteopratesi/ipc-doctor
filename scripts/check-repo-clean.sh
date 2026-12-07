@@ -15,6 +15,10 @@ if (($# > 1)); then
   echo "usage: ${0##*/} [<commit>]" >&2
   exit 2
 fi
+# Without them the checks below would find nothing, and the script would say ok.
+for tool in file grep; do
+  command -v "$tool" >/dev/null || { echo "check-repo-clean: $tool not found in PATH" >&2; exit 1; }
+done
 if ! top=$(git rev-parse --show-toplevel); then
   echo "check-repo-clean: run it inside a git work tree" >&2
   exit 2

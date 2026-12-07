@@ -2,6 +2,7 @@
 package io.github.matteopratesi.ipcdoctor.cli
 
 import io.github.matteopratesi.ipcdoctor.collect.RemoteScript
+import io.github.matteopratesi.ipcdoctor.collect.SshCommand
 import io.github.matteopratesi.ipcdoctor.graph.Report
 import io.github.matteopratesi.ipcdoctor.graph.Verdict
 import io.github.matteopratesi.ipcdoctor.graph.reportJson
@@ -416,13 +417,12 @@ class CheckCliTest {
     fun directToTheTarget(@TempDir dir: Path) {
         val direct = Host(sshProgram = "${fakeSsh(dir)}", pause = { pauses += it }, onShutdown = { hooks += it })
         // Arguments split on spaces: the check command line, and what ssh gets before the remote command.
+        val session = SshCommand.SESSION_OPTIONS.joinToString(" ") { "-o $it" }
         val cases = mapOf(
-            "qnx-target" to "-o BatchMode=yes -o UpdateHostKeys=no -- qnx-target",
+            "qnx-target" to "-o BatchMode=yes $session -- qnx-target",
             "-p 2222 -i /nonexistent/key -o ConnectTimeout=5 -o Port=22 root@qnx-target" to
-                "-o BatchMode=yes -p 2222 -i /nonexistent/key -o ConnectTimeout=5 -o Port=22 " +
-                "-o UpdateHostKeys=no -- root@qnx-target",
-            "-oConnectTimeout=5 qnx-target" to
-                "-o BatchMode=yes -o ConnectTimeout=5 -o UpdateHostKeys=no -- qnx-target",
+                "-o BatchMode=yes -p 2222 -i /nonexistent/key -o ConnectTimeout=5 -o Port=22 $session -- root@qnx-target",
+            "-oConnectTimeout=5 qnx-target" to "-o BatchMode=yes -o ConnectTimeout=5 $session -- qnx-target",
         )
         val refused = "ipcdoctor: ssh exited with status 255: ssh: connect to host qnx-target: fake\n"
         for ((args, expected) in cases) {
@@ -540,6 +540,24 @@ class CheckCliTest {
         Files.writeString(file, lines.joinToString("\n", "#!/bin/sh\n", "\n"))
         assertTrue(file.toFile().setExecutable(true))
         return file
+    }
+
+    @Test
+    fun controlsInNamesAreNotWrittenToTheJson(@TempDir dir: Path) {
+        // The JSON encoder escapes only the chars under U+0020: DEL and C2 9B, U+009B in UTF-8, would
+        // reach the terminal. The thread name keeps its width in bytes.
+        copy("msg-deadlock", dir)
+        val threads = dir.resolve("threads-v.txt")
+        val row = " 6524951   1 config-srv         rx-0 "
+        val text = Files.readString(threads, Charsets.ISO_8859_1)
+        assertTrue(row in text)
+        Files.writeString(threads, text.replace(row, row.replace("rx-0 ", "\u00c2\u009b2J\u007f")), Charsets.ISO_8859_1)
+        val commands = listOf(listOf("check", "--from", "$dir", "--format", "json"), listOf("snapshot", "--from", "$dir"))
+        for (args in commands) {
+            val out = ipcdoctor(args).out
+            assertTrue("\ufffd2J\ufffd" in out, "$args: $out")
+            assertEquals("", out.filter { it in '\u007f'..'\u009f' }, "$args")
+        }
     }
 
     private fun runs(dir: Path): Int = Files.readAllLines(dir.resolve("runs")).size

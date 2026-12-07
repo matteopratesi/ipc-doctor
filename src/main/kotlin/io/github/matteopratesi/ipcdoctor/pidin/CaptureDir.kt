@@ -69,11 +69,13 @@ object CaptureDir {
     }
 
     private fun file(path: Path, maxBytes: Int): RawSource = try {
-        val link = Files.readAttributes(path, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+        val attributes = Files.readAttributes(path, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
         when {
-            link.isSymbolicLink && !Files.exists(path) -> RawSource.Failed("broken symbolic link")
+            // Not followed: in a capture from someone else a link can point to any file the user can read, and
+            // the first line of a file that is not pidin output goes into a warning.
+            attributes.isSymbolicLink -> RawSource.Failed("is a symbolic link")
             // Not opened: reading a FIFO or a device could block or never end.
-            !Files.isRegularFile(path) -> RawSource.Failed("not a regular file")
+            !attributes.isRegularFile -> RawSource.Failed("not a regular file")
             else -> load(path, maxBytes)
         }
     } catch (ignored: NoSuchFileException) {
@@ -82,9 +84,10 @@ object CaptureDir {
         RawSource.Failed(reason(e))
     }
 
-    // The size is not trusted: at most maxBytes + 1 bytes are read.
+    // The size is not trusted: at most maxBytes + 1 bytes are read. A link put in place of the file after
+    // the check is not followed either.
     private fun load(path: Path, maxBytes: Int): RawSource {
-        val bytes = Files.newInputStream(path).use { it.readNBytes(maxBytes + 1) }
+        val bytes = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS).use { it.readNBytes(maxBytes + 1) }
         return if (bytes.size > maxBytes) {
             RawSource.Failed("larger than $maxBytes bytes")
         } else {

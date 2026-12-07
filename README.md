@@ -183,11 +183,13 @@ With `-v` the Blocked column also names the server and the connection. `pidin -v
 | `processes[].channels[]` | `chid`, `flags`, `pulseQ`, `sendQ`, `receiveQ`, `replyQ`, `type`. `pidin` prints `chid` and `flags` in hex |
 | `processes[].connections[]` | One per line of `pidin fds`: `fd` (`id`, `side`), `serverPid`, `kind`, `raw`. `CHANNEL` adds `serverName` and `chid`; `MOUNT` adds `offset` and `target`; `FILE` adds `mode`, `offset` and `target`; `OTHER` adds the same when the text has that form |
 
+Text read from the target, such as names, paths and Blocked values, is decoded as UTF-8. Bytes that are not UTF-8, DEL and the C1 controls (U+0080 to U+009F) become U+FFFD, and the JSON escapes the characters under U+0020: no C0, DEL or C1 control character of the target reaches the terminal. Every other character stays in the JSON as it is, format characters included: bidirectional controls such as U+202E, zero-width characters, tags (U+E0020 to U+E007F), and the line separators U+2028 and U+2029. A terminal or an editor may show such a name in another order, or not show part of it.
+
 `wait.type` is `process` for SEND and REPLY: `kind`, the server `pid`, and with `-v` also `name`, `coid`, `chid` and `scoid`; `channel` for RECEIVE: `chid`; `mutex`: `addr`, `ownerPid`, `ownerTid` and `count`; `sync` for CONDVAR and SEM: `kind` and `addr`; `thread` for JOIN: `tid`. A field that is not known is left out. A value that `pidin` may have cut never gives a number that may be incomplete, and neither does the last line of a file without a final line end, which may have been cut.
 
 A line that cannot be read is left out and makes its file `partial`, as does a line that repeats a thread, a chid or an fd already read: the first one is kept. Each warning also goes to standard error as `ipcdoctor: warning: <text>`. A warning about a line reads `<file>:<line>: <message>: '<quote>'`. The quote is the line, or the Blocked value for a warning about it unless the value is empty, cut to 80 bytes, with `?` for each byte outside printable ASCII.
 
-Without a readable thread list nothing is printed on standard output. A missing or unreadable `channels.txt` or `fds.txt` only shows in `sources` and `warnings`.
+Without a readable thread list nothing is printed on standard output. A missing or unreadable `channels.txt` or `fds.txt` only shows in `sources` and `warnings`. A file of the directory that is a symbolic link is not read, as it could point to any file of the user: it is an `error`, with the warning `<file>: is a symbolic link`. The directory itself may be a link.
 
 Exit status: 0 the JSON was printed, with or without warnings, or the help asked for with `--help`; 2 any error, such as a usage error, no readable thread list, a failed write to standard output, or no memory left. 1 is reserved for the `check` command: deadlock found.
 
@@ -240,7 +242,7 @@ Why:
 
 If a server of a cycle has threads out of the blocking waits, "Why" names them, and its last line points to the limits of the model instead.
 
-Without a confirmed cycle the text starts with `OK: no deadlock in <n> sample(s)` and lists the blocking waits, each with the reason it is open. Each list shows at most 20 threads, then a count; the JSON report has them all. Names from the target are printed with `?` for each character outside printable ASCII.
+Without a confirmed cycle the text starts with `OK: no deadlock in <n> sample(s)` and lists the blocking waits, each with the reason it is open. Each list shows at most 20 threads, then a count; the JSON report has them all. In the text, names from the target are printed with `?` for each character outside printable ASCII; the JSON report has them as the snapshot does.
 
 The JSON report, `--format json`:
 
@@ -274,7 +276,7 @@ A thread has `pid`, `process`, `tid`, `thread`, `state` and, when known, `on`, w
 
 Warnings go to standard error as `ipcdoctor: warning: <text>`, and to the report. The warnings of a sample name the outputs as the files of a capture, `threads-v.txt`, `channels.txt` and `fds.txt`, also on a target. A failed sample goes to standard error as `ipcdoctor: <reason>`: in text nothing goes to standard output, in JSON the report has `verdict` `ERROR`.
 
-`--report <file>` writes the JSON report to the file as well, `ERROR` included, but not after a usage error. The directory must exist: it is not created. The report goes to a temporary file in the same directory, which then replaces the file whole. A symbolic link, a directory, a FIFO or a device at the path when the write starts is refused and left as it is. A symbolic link that appears there during the write is replaced, not the file it points to: the rename replaces the entry.
+`--report <file>` writes the JSON report to the file as well, `ERROR` included, but not after a usage error. The directory must exist: it is not created. The report goes to a temporary file in the same directory, which then replaces the file whole. The new file has the permissions that the umask gives, not those of the file it replaces. A symbolic link, a directory, a FIFO or a device at the path when the write starts is refused and left as it is. A symbolic link that appears there during the write is replaced, not the file it points to: the rename replaces the entry.
 
 Exit status:
 
@@ -285,6 +287,8 @@ Exit status:
 | 2 | Any error: usage error, failed sample, failed write to standard output or to the report file, no memory left |
 
 An error wins over a deadlock. A signal, such as Ctrl-C, ends the check with 128 plus the signal number: no new write begins, a write already in progress may finish within a short wait, and the child and the descendants it still has get SIGTERM, then SIGKILL. A process left in the background by the child, or by a descendant, that already exited is not stopped: a `--ssh-command` script must end with `exec ssh ...`, as `~/qnx-ssh` in [Full demo on QNX OS 8.0](#full-demo-on-qnx-os-80).
+
+For every command, the start script and the Java launcher exit with 1 when the tool cannot start, as with no `java` or a runtime older than 21: standard output is then empty. A script that must tell this from a deadlock checks that the text starts with `DEADLOCK`, or reads `verdict` in the JSON report.
 
 ## Watch
 
@@ -313,7 +317,7 @@ The page options are `--http-port`, `--interval-ms` and `--confirm-after`. `--ti
 
 The page:
 
-- The strip at the top gives the verdict of the latest sample: green `OK: no deadlock`; amber `Possible deadlock`, for a cycle seen in fewer than `--confirm-after` samples in a row; red `DEADLOCK`. It is grey before the first sample, `Waiting for the first sample`; after a failed sample, `NO DATA`; and while the page cannot reach the tool, `Disconnected`. Below it: the sample number, the source, and the counts of processes, threads and blocking waits.
+- The strip at the top gives the verdict of the latest sample: green `OK: no deadlock`; amber `Possible deadlock`, for a cycle seen in fewer than `--confirm-after` samples in a row; red `DEADLOCK`. It is grey before the first sample, `Waiting for the first sample`; after a failed sample, `NO DATA`; and once its connection to the tool ends or fails, `Disconnected`. Below it: the sample number, the source, and the counts of processes, threads and blocking waits.
 - The graph has a box for each process, with its threads, and an arrow for each blocking wait, labelled with its type and, for SEND and REPLY, its channel when known. SEND and REPLY point to the server process, even when it is their own, MUTEX to the owner thread, JOIN to the joined thread. A thread that sends to its own process points to itself only if it is the only thread of the process and the thread list of the process is complete; otherwise it points to the box. By default it draws only the threads in a blocking wait or that a MUTEX or JOIN waits for, their processes, and the processes that a SEND or REPLY waits for; what was drawn in an earlier sample stays while it exists; a box left with no thread and no arrow goes after ten samples in a row. `All processes` draws every process and thread. In `All processes` the boxes of the default view, when they are at most 8, keep its arrangement at the top left; the other boxes go under them. The nodes move only when the set of nodes drawn changes; in `All processes`, also when the set of the default view changes. The page opens on the whole graph, at a zoom where the labels stay readable. If the graph does not fit at that zoom, the page centres the cycles and the threads blocked behind them, or else what the default view draws; a part that does not fit either is shown from its top left corner. `Fit` shows all of it.
 - The panel lists each cycle as `check` does: its threads, the threads blocked behind it and why, with a link to the QNX documentation on the send hierarchy when messages are involved. A click on the title of a cycle selects its threads and brings them into view. A click on a box, a thread or an arrow shows its details; the details follow it while it is drawn. `Blocked (pidin)` and `Connection (pidin fds)` are the text of `pidin`, where a letter at the end of an id marks a side channel: the format is in [`testdata/pidin/README.md`](testdata/pidin/README.md). The warnings of the sample are in a closed section.
 
@@ -341,7 +345,7 @@ Exit status:
 
 `watch` never exits with 1: a deadlock is on the page. On a signal it takes no new sample, stops the child in progress as `check` does, then closes the page.
 
-The page is served on 127.0.0.1 only, and the tool listens on no other address. There is no authentication: anyone with a session on the machine can read it, with the names, pids and states of the processes of the target. To look at it from another machine, forward the port over SSH with the same number on both ends, as the port is part of the `Host` check: on that machine run `ssh -L 8787:127.0.0.1:8787 <host>`, where `<host>` runs `watch`, then open `http://127.0.0.1:8787/` in its browser. A request is answered only if its `Host` is `127.0.0.1` or `localhost` with the port in use, and its `Origin`, if it has one, is `http://` followed by that `Host` in lowercase: the two names are two origins. Only GET is served, and the body of a request is never read. The page asks only its own address: its script and style, the vendored Cytoscape.js, the state at `/api/state` and its updates at `/events`. It makes no request to the network; the link to the QNX documentation opens only on a click.
+The page is served on 127.0.0.1 only, and the tool listens on no other address. There is no authentication: anyone with a session on the machine can read it, with the names, pids and states of the processes of the target. To look at it from another machine, forward the port over SSH with the same number on both ends, as the port is part of the `Host` check: on that machine run `ssh -L 8787:127.0.0.1:8787 <host>`, where `<host>` runs `watch`, then open `http://127.0.0.1:8787/` in its browser. Open the address that `watch` prints, not `localhost`: under that name a browser may try `::1` first, where the tool does not listen and another user of the machine can. The page cannot tell who answers at its address: once `watch` has exited the port is free, a tab left open keeps asking, and another user of the machine who then listens on that port decides what the tab shows. Close the tab when `watch` ends. The tool answers a request only if its `Host` is `127.0.0.1` or `localhost` with the port in use, and its `Origin`, if it has one, is `http://` followed by that `Host` in lowercase: the two names are two origins. Some malformed requests, such as one without a `Host` header, are refused before, by the HTTP server of the JDK: see Limits. Only GET is served, and the body of a request is never read. The page asks only its own address: its script and style, the vendored Cytoscape.js, the state at `/api/state` and its updates at `/events`. It makes no request to the network; the link to the QNX documentation opens only on a click.
 
 ## MCP
 
@@ -392,7 +396,7 @@ Give absolute paths: the client chooses the directory the server starts in.
 
 When standard input ends, a check in progress ends first and its answer is written; then the server exits.
 
-A check that runs longer than the value of `--timeout` for each sample, its default for each `--from` directory, plus the pauses between samples, is interrupted and its call gets an error result; if it has not ended within the value of `--timeout` more, the server writes `ipcdoctor: the check did not stop when interrupted` to standard error and exits with 2.
+A check that runs longer than the value of `--timeout` for each sample, its default for each `--from` directory, plus the pauses between samples and, with a target, a short margin to stop the child of a sample, is interrupted and its call gets an error result; if it has not ended within the value of `--timeout` more, the server writes `ipcdoctor: the check did not stop when interrupted` to standard error and exits with 2.
 
 If standard output does not take a message within the value of `--timeout`, its default with `--from`, the server stops the check in progress with its child process, writes `ipcdoctor: standard output blocked` to standard error and exits with 2. If standard error does not take its lines, the server goes on and drops the oldest of those waiting; before it exits, it waits for the others within the same limit.
 
@@ -411,15 +415,17 @@ Exit status:
 With a destination the tool runs the `ssh` found in `PATH`:
 
 ```text
-ssh -o BatchMode=yes [-p <port>] [-i <file>] [-o <option>]... -o UpdateHostKeys=no -- <destination> <command>
+ssh -o BatchMode=yes [-p <port>] [-i <file>] [-o <option>]... -o UpdateHostKeys=no -o ForwardAgent=no -o ForwardX11=no -o ClearAllForwardings=yes -o ControlMaster=no -o RemoteCommand=none -o RequestTTY=no -- <destination> <command>
 ```
 
 - `BatchMode=yes` comes first and cannot be changed, as `ssh` keeps the first value of an option: `ssh` never asks for a password or a passphrase.
 - An unknown host makes `ssh` fail, and the check exits 2 with its message. The tool never passes `StrictHostKeyChecking`. `-o StrictHostKeyChecking=accept-new` is a choice of the user: `ssh` then adds the host to its `known_hosts`.
 - `UpdateHostKeys=no` keeps `ssh` from adding keys of a known host to `known_hosts`. It comes after the options of the user, who can change it.
+- `ForwardAgent=no`, `ForwardX11=no`, `ClearAllForwardings=yes`, `ControlMaster=no`, `RemoteCommand=none` and `RequestTTY=no` keep the session to the command alone: no agent, X11 or port forwarding, and no remote command or terminal from `~/.ssh/config`, whose values do not change them. They come after the options of the user, who can change them. `ssh` does not open a control master, but uses one that is already open; `-o ControlMaster=auto` lets it open one.
 - Each `-o` goes to `ssh` as it is, one argument. No value of the user is part of the command run on the target.
-- `--ssh-command` is an executable, not a command line: it is not split on spaces, and it gets the command for the target as its only argument.
+- `--ssh-command` is an executable, not a command line: it is not split on spaces, and it gets the command for the target as its only argument. The tool adds no option to it: the script and `~/.ssh/config` decide what the session carries.
 - The destination cannot start with `-` or have spaces of any kind, U+00A0 included, or control characters. It and the values of `-i`, `-o` and `--ssh-command` must be text in the charset of the locale, ASCII with `LC_ALL=C`: otherwise `ssh` would get other bytes. Such a value is a usage error.
+- These options reach only the `ssh` that the tool starts. With `ProxyJump`, in `~/.ssh/config` or as `-o`, that `ssh` starts another one for the jump host, which gets none of them: run from a terminal, it can ask there for a passphrase or about a host key unless `BatchMode yes` is set for the jump host in the ssh configuration, and it can add keys to `known_hosts`.
 
 ## Limits
 
@@ -427,7 +433,8 @@ ssh -o BatchMode=yes [-p <port>] [-i <file>] [-o <option>]... -o UpdateHostKeys=
 - Two servers that call each other are reported even when a third thread may still answer, and a victim is likely, not certain.
 - A RUNNING or READY thread makes every SEND and REPLY to its process open: a livelock is not seen.
 - The page of `watch` draws at most 200 processes and 400 threads, chosen in this order: threads in confirmed cycles, in other cycles, blocked behind a cycle, in other blocking waits, in open waits, those a MUTEX or JOIN waits for, those drawn before, then the others. The line under the strip then says `Graph cut: <a> of <b> threads drawn`. The panel lists at most 20 cycles, 20 threads and 20 threads blocked behind each cycle, 20 warnings and 40 detail rows for each element. Labels are cut to 40 characters a line, values to 200 and the lines of the panel to 400.
-- At most 8 pages, or tabs, get the updates as a stream; the others ask for the state at a fixed interval, and try the stream again from time to time. The server uses at most 16 threads and, where the JDK reads `jdk.httpserver.maxConnections`, 64 connections. A local process that keeps them busy, with requests left half sent or connections left open, keeps the page from answering until it closes them; the sampling goes on and Ctrl-C still works.
+- The page says `Disconnected` only when its connection ends or fails. While `watch` is suspended, or a forwarded connection stays open without data, the page keeps the last state and its sample number stops.
+- At most 4 pages, or tabs, get the updates as a stream, as a browser opens at most 6 connections to the tool and each stream keeps one; the others ask for the state at a fixed interval, and try the stream again from time to time. The server uses at most 16 threads and, where the JDK reads `jdk.httpserver.maxConnections`, 64 connections. A local process that keeps them busy, with requests left half sent or connections left open, keeps the page from answering until it closes them; the sampling goes on and Ctrl-C still works.
 - Some malformed requests, such as one without a `Host` header, with two, or with an invalid URI, are refused by the HTTP server of the JDK before the tool sees them: the answer is a short fixed error page, without the headers that the tool sets on its own answers, such as `Content-Security-Policy`.
 - Channel flags are shown in hex, as `pidin` prints them. CONDVAR and SEM waits are marked on the page and not followed.
 - The MCP server runs a single check at a time, returns text only, and cannot tell a client which names in a result to trust: they come from the target.

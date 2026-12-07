@@ -17,9 +17,26 @@ object SshCommand {
     internal val nativeCharset: Charset = localeCharset()
 
     /**
-     * `ssh -o BatchMode=yes [-p <port>] [-i <identity>] [-o <option>]... -o UpdateHostKeys=no -- <destination>`.
-     * BatchMode comes first, as ssh keeps the first value of an option; UpdateHostKeys comes after the
-     * options of the user, who can change it.
+     * Options after those of the user, who can change them; the values of ~/.ssh/config cannot, as ssh
+     * keeps the first value of an option. No new keys in known_hosts, and a session that carries the
+     * command alone: no agent, X11 or port forwarding, no remote command or terminal. ControlMaster=no
+     * goes with ForwardAgent=no: a master opened without the agent would take it from the interactive
+     * sessions that reuse it.
+     */
+    internal val SESSION_OPTIONS = listOf(
+        "UpdateHostKeys=no",
+        "ForwardAgent=no",
+        "ForwardX11=no",
+        "ClearAllForwardings=yes",
+        "ControlMaster=no",
+        "RemoteCommand=none",
+        "RequestTTY=no",
+    )
+
+    /**
+     * `ssh -o BatchMode=yes [-p <port>] [-i <identity>] [-o <option>]... [-o <session option>]... -- <destination>`.
+     * BatchMode comes first, as ssh keeps the first value of an option; [SESSION_OPTIONS] come after the
+     * options of the user, who can change them.
      */
     fun direct(
         program: String,
@@ -36,7 +53,8 @@ object SshCommand {
             port?.let { addAll(listOf("-p", "$it")) }
             identity?.let { addAll(listOf("-i", it)) }
             for (option in options) addAll(listOf("-o", option))
-            addAll(listOf("-o", "UpdateHostKeys=no", "--", destination))
+            for (option in SESSION_OPTIONS) addAll(listOf("-o", option))
+            addAll(listOf("--", destination))
         }
     }
 

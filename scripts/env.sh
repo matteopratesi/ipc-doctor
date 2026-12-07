@@ -14,7 +14,8 @@ IPCD_SSH_TIMEOUT=${IPCD_SSH_TIMEOUT:-120}
 IPCD_REMOTE_DIR=${IPCD_REMOTE_DIR:-/tmp/ipcd}
 QNX_ENV=${QNX_ENV:-$HOME/qnx800/qnxsdp-env.sh}
 
-IPCD_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# CDPATH would make cd print the directory, and IPCD_ROOT would get two lines.
+IPCD_ROOT=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 IPCD_BUILD_DIR=$IPCD_ROOT/demo/build/x86_64
 IPCD_PROGRAMS=(audio-srv config-srv demo-client mutex-demo)
 

@@ -40,6 +40,25 @@ class SshCommandTest {
     }
 
     @Test
+    fun optionsOfTheUserBeforeThoseOfTheSession() {
+        // ssh keeps the first value of an option: the user can change those of the session, ~/.ssh/config cannot.
+        val session = listOf(
+            "UpdateHostKeys=no",
+            "ForwardAgent=no",
+            "ForwardX11=no",
+            "ClearAllForwardings=yes",
+            "ControlMaster=no",
+            "RemoteCommand=none",
+            "RequestTTY=no",
+        )
+        assertEquals(
+            listOf("ssh", "-o", "BatchMode=yes", "-p", "2222", "-i", "/nonexistent/key", "-o", "ForwardAgent=yes") +
+                session.flatMap { listOf("-o", it) } + listOf("--", "root@qnx-target"),
+            SshCommand.direct("ssh", "root@qnx-target", 2222, "/nonexistent/key", listOf("ForwardAgent=yes")),
+        )
+    }
+
+    @Test
     fun unicodeSpacesInTheDestination() {
         for (space in listOf(' ', '\t', '\u00a0', '\u2003', '\u2028', '\u202f', '\u3000')) {
             val problem = SshCommand.destinationProblem("qnx${space}target", Charsets.UTF_8)

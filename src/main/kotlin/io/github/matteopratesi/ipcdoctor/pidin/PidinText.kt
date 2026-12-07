@@ -76,6 +76,8 @@ object PidinText {
     const val MAX_WARNINGS = 20
     const val MAX_EXCERPT = 80
     private val PRINTABLE = ' '..'~'
+    private val CONTROLS = '\u007f'..'\u009f'
+    private const val REPLACEMENT = '\ufffd'
 
     /**
      * Lines of [text], split on '\n', each without one '\r' at its end. The last line is not
@@ -109,7 +111,11 @@ object PidinText {
         } else if (found == null) {
             warnings.add(first, "unexpected header")
         }
-        return found?.let { h -> PidinBody(h, lines.asSequence().filterNot { copy(it, h) }) }
+        return found?.let { h ->
+            // Trimmed once, not for each line: a header can be as long as a line.
+            val trimmed = h.text.trimEnd(' ')
+            PidinBody(h, lines.asSequence().filterNot { copy(it, trimmed) })
+        }
     }
 
     /**
@@ -136,8 +142,19 @@ object PidinText {
     /** [field] without spaces around it. Not [String.trim]: that drops byte 0xA0, part of some UTF-8 chars. */
     fun clean(field: String): String = field.trim(' ')
 
-    /** [field], one char per byte, decoded as UTF-8. */
-    fun utf8(field: String): String = String(field.toByteArray(Charsets.ISO_8859_1), Charsets.UTF_8)
+    /**
+     * [field], one char per byte, decoded as UTF-8. Bytes that are not UTF-8, DEL and the C1 controls
+     * become U+FFFD: the JSON encoder escapes only the chars under U+0020, and a terminal that reads C1
+     * controls in UTF-8 would run them.
+     */
+    fun utf8(field: String): String {
+        val decoded = String(field.toByteArray(Charsets.ISO_8859_1), Charsets.UTF_8)
+        return if (decoded.none { it in CONTROLS }) decoded else replaced(decoded)
+    }
+
+    private fun replaced(text: String): String = buildString(text.length) {
+        for (c in text) append(if (c in CONTROLS) REPLACEMENT else c)
+    }
 
     /** At most [MAX_EXCERPT] chars of [text], each outside 0x20-0x7E shown as '?'. */
     fun excerpt(text: String): String = printable(text.take(MAX_EXCERPT))
@@ -158,8 +175,8 @@ object PidinText {
         else -> "all $dropped data rows discarded"
     }
 
-    private fun copy(line: Line, header: Line): Boolean =
-        line.text.length <= MAX_LINE_LENGTH && line.text.trimEnd(' ') == header.text.trimEnd(' ')
+    private fun copy(line: Line, trimmedHeader: String): Boolean =
+        line.text.length <= MAX_LINE_LENGTH && line.text.trimEnd(' ') == trimmedHeader
 }
 
 /** The named group [name] as an Int; null if the group did not match or the number does not fit. */

@@ -18,6 +18,14 @@ class PidinTextTest {
     }
 
     @Test
+    fun controlsInUtf8() {
+        // C2 9B is U+009B, CSI for a terminal that reads C1 controls in UTF-8.
+        assertEquals("a\ufffdb\ufffdc", PidinText.utf8("a\u00c2\u009bb\u007fc"))
+        assertEquals("caf\u00e9 \ufffd", PidinText.utf8("caf\u00c3\u00a9 \u00ff"))
+        assertEquals("audio-srv", PidinText.utf8("audio-srv"))
+    }
+
+    @Test
     fun printableTextIsReturnedAsItIs() {
         val ascii = (' '..'~').joinToString("")
         for (text in listOf(ascii, "", "audio-srv 6508566 thread 1")) assertSame(text, PidinText.printable(text))
