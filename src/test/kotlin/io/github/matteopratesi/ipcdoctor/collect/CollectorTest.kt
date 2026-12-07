@@ -35,8 +35,10 @@ class CollectorTest {
             TransportResult.TimedOut("late") to "ssh timed out (--timeout 30)",
             TransportResult.NotStarted("No such file or directory") to "cannot start ssh: No such file or directory",
             TransportResult.TooLarge("") to "output of ssh larger than 8388608 bytes",
-            TransportResult.Exited(255, "", "\nssh: connect to host t port 22: Connection refused\nmore\n") to
+            TransportResult.Exited(255, "", "\nssh: connect to host t port 22: Connection refused\n\n") to
                 "ssh exited with status 255: ssh: connect to host t port 22: Connection refused",
+            TransportResult.Exited(255, "", "$HOST_KEY_BANNER\nHost key verification failed.\n") to
+                "ssh exited with status 255: Host key verification failed.",
             TransportResult.Exited(1, "", "") to "ssh exited with status 1",
             TransportResult.Exited(255, "", noisy) to "ssh exited with status 255: ?[31m" + "x".repeat(195),
             TransportResult.Exited(0, "", "") to "no pidin output from ssh",
@@ -139,6 +141,8 @@ class CollectorTest {
         val TESTDATA: Path = Path.of(System.getProperty("ipcd.testdata", "testdata/pidin"))
         const val NONCE = "0123456789abcdef0123456789abcdef"
         const val PREFIX = "IPCD-$NONCE"
+        // What ssh writes before the cause when the key of the host has changed.
+        val HOST_KEY_BANNER = "@".repeat(59) + "\n@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\n" + "@".repeat(59)
         val CLOCK: Instant = Instant.parse("2026-12-05T10:15:30.123456Z")
         val THREADS = Files.readString(TESTDATA.resolve("ok-idle/threads-v.txt"), Charsets.ISO_8859_1)
     }

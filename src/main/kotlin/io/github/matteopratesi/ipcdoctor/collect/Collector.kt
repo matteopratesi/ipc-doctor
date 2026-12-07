@@ -52,8 +52,9 @@ class Collector(
             is TransportResult.Exited -> if (result.status == 0) {
                 output(SampleOutput.parse(result.stdout, nonce, fds), seq, stderrNotes(result.stderr))
             } else {
-                val first = result.stderr.lineSequence().firstOrNull { it.isNotBlank() }?.let { ": " + clean(it) }
-                failed("$program exited with status ${result.status}${first.orEmpty()}")
+                // ssh writes the cause last, after warnings and banners.
+                val last = result.stderr.lineSequence().lastOrNull { it.isNotBlank() }?.let { ": " + clean(it) }
+                failed("$program exited with status ${result.status}${last.orEmpty()}")
             }
         }
     }

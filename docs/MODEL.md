@@ -214,7 +214,7 @@ Limits on the host, for each sample:
 
 - `--timeout <n>`: seconds allowed for one sample, from the start of the command to its end. Default 30. Then the child and the descendants it still has get SIGTERM, then SIGKILL. A process left in the background by the child, or by a descendant, that already exited is not stopped: a `--ssh-command` script must end with `exec ssh ...`, as the one in the README.
 - Standard output: at most 8388608 bytes, the limit of a capture file. Past it the sample fails.
-- Standard error: the first 8192 bytes are kept. With an exit status other than 0 its first non-empty line is part of the error. Otherwise its first five non-empty lines are warnings, as `target: <line>`.
+- Standard error: the first 8192 bytes are kept. With an exit status other than 0 its last non-empty line is part of the error: ssh writes the cause last, after its warnings. Otherwise its first five non-empty lines are warnings, as `target: <line>`.
 - Standard input of the child is closed, and no local shell runs.
 
 What stays on the target: nothing is installed or written there. Each `pidin` runs under `timeout`. If the host stops the session, on Ctrl-C or at the end of `--timeout`, a `pidin` that is running ends at its own `timeout` on the target, unless it is blocked as in section 7.
