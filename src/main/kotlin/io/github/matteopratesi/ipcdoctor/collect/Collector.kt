@@ -52,9 +52,11 @@ class Collector(
             is TransportResult.Exited -> if (result.status == 0) {
                 output(SampleOutput.parse(result.stdout, nonce, fds), seq, stderrNotes(result.stderr))
             } else {
-                // ssh writes the cause last, after warnings and banners.
-                val last = result.stderr.lineSequence().lastOrNull { it.isNotBlank() }?.let { ": " + clean(it) }
-                failed("$program exited with status ${result.status}${last.orEmpty()}")
+                // ssh writes the cause at the end, after warnings and banners, and an invalid option
+                // in its configuration takes two lines: the option, then "terminating".
+                val cause = result.stderr.lines().filter { it.isNotBlank() }.takeLast(2).distinct().map { clean(it) }
+                val suffix = if (cause.isEmpty()) "" else cause.joinToString(" | ", prefix = ": ")
+                failed("$program exited with status ${result.status}$suffix")
             }
         }
     }
