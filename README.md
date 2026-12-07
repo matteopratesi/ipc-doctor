@@ -183,6 +183,8 @@ With `-v` the Blocked column also names the server and the connection. `pidin -v
 | `processes[].channels[]` | `chid`, `flags`, `pulseQ`, `sendQ`, `receiveQ`, `replyQ`, `type`. `pidin` prints `chid` and `flags` in hex |
 | `processes[].connections[]` | One per line of `pidin fds`: `fd` (`id`, `side`), `serverPid`, `kind`, `raw`. `CHANNEL` adds `serverName` and `chid`; `MOUNT` adds `offset` and `target`; `FILE` adds `mode`, `offset` and `target`; `OTHER` adds the same when the text has that form |
 
+Text read from the target, such as names, paths and Blocked values, is decoded as UTF-8. Bytes that are not UTF-8, DEL and the C1 controls (U+0080 to U+009F) become U+FFFD, and the JSON escapes the characters under U+0020: no control character of the target reaches the terminal.
+
 `wait.type` is `process` for SEND and REPLY: `kind`, the server `pid`, and with `-v` also `name`, `coid`, `chid` and `scoid`; `channel` for RECEIVE: `chid`; `mutex`: `addr`, `ownerPid`, `ownerTid` and `count`; `sync` for CONDVAR and SEM: `kind` and `addr`; `thread` for JOIN: `tid`. A field that is not known is left out. A value that `pidin` may have cut never gives a number that may be incomplete, and neither does the last line of a file without a final line end, which may have been cut.
 
 A line that cannot be read is left out and makes its file `partial`, as does a line that repeats a thread, a chid or an fd already read: the first one is kept. Each warning also goes to standard error as `ipcdoctor: warning: <text>`. A warning about a line reads `<file>:<line>: <message>: '<quote>'`. The quote is the line, or the Blocked value for a warning about it unless the value is empty, cut to 80 bytes, with `?` for each byte outside printable ASCII.

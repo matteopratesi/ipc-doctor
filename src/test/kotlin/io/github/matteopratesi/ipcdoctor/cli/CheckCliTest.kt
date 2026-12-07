@@ -542,6 +542,24 @@ class CheckCliTest {
         return file
     }
 
+    @Test
+    fun controlsInNamesAreNotWrittenToTheJson(@TempDir dir: Path) {
+        // The JSON encoder escapes only the chars under U+0020: DEL and C2 9B, U+009B in UTF-8, would
+        // reach the terminal. The thread name keeps its width in bytes.
+        copy("msg-deadlock", dir)
+        val threads = dir.resolve("threads-v.txt")
+        val row = " 6524951   1 config-srv         rx-0 "
+        val text = Files.readString(threads, Charsets.ISO_8859_1)
+        assertTrue(row in text)
+        Files.writeString(threads, text.replace(row, row.replace("rx-0 ", "\u00c2\u009b2J\u007f")), Charsets.ISO_8859_1)
+        val commands = listOf(listOf("check", "--from", "$dir", "--format", "json"), listOf("snapshot", "--from", "$dir"))
+        for (args in commands) {
+            val out = ipcdoctor(args).out
+            assertTrue("\ufffd2J\ufffd" in out, "$args: $out")
+            assertEquals("", out.filter { it in '\u007f'..'\u009f' }, "$args")
+        }
+    }
+
     private fun runs(dir: Path): Int = Files.readAllLines(dir.resolve("runs")).size
 
     private fun nonceOf(command: String): String = command.removePrefix("m=IPCD-").substringBefore(';')
