@@ -27,7 +27,7 @@ fi
 
 max_bytes=$((1024 * 1024))
 binary_re='ELF|archive|compressed data|disk image|boot sector|filesystem data|QCOW'
-allowed_binaries=('gradle/wrapper/gradle-wrapper.jar')
+allowed_binaries=('gradle/wrapper/gradle-wrapper.jar' 'docs/img/watch-msg-deadlock.png' 'docs/img/watch-slow-chain.png')
 
 # Name, grep options and pattern of each check. The patterns are written so
 # that this script does not match itself.

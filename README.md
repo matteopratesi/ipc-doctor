@@ -6,6 +6,8 @@ QNX services talk through synchronous messages: `MsgSend()` blocks the client un
 
 Built for the QNX Global Hackathon 2026. Tested on QNX OS 8.0 in a QEMU x86_64 image built with `mkqnximage`; demo programs built with `qcc` (gcc 12.2.0) from QNX SDP 8.0.
 
+![The watch page: a confirmed cycle between audio-srv and config-srv, in red, with the explanation in the panel](docs/img/watch-msg-deadlock.png)
+
 ## Why on QNX
 
 On QNX OS 8.0 drivers, file systems and services are separate processes that talk through synchronous messages. A client stays blocked in `MsgSend()` until the server replies. So one design rule matters: sends go down a hierarchy, and two processes never send to each other ([the send hierarchy](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.getting_started/topic/s1_msg_sendhierarchy.html)). The kernel does not enforce the rule. When code breaks it, the threads in the cycle stay blocked, their processes stay alive and the rest of the system keeps running. On a real-time system that is a function that stops answering, with no fault to look at.
@@ -307,6 +309,8 @@ ipcdoctor watch --ssh-command <executable> [--timeout <n>] [--no-fds] [<page opt
 
 The page options are `--http-port`, `--interval-ms` and `--confirm-after`. `--timeout` and `--no-fds` do not go with `--replay`, `--loop` goes only with it, and `-p`, `-i` and `-o` go only with a destination.
 
+![The watch page on a slow chain: green, with two open waits as thin dashed grey arrows](docs/img/watch-slow-chain.png)
+
 The page:
 
 - The strip at the top gives the verdict of the latest sample: green `OK: no deadlock`; amber `Possible deadlock`, for a cycle seen in fewer than `--confirm-after` samples in a row; red `DEADLOCK`. It is grey before the first sample, `Waiting for the first sample`; after a failed sample, `NO DATA`; and while the page cannot reach the tool, `Disconnected`. Below it: the sample number, the source, and the counts of processes, threads and blocking waits.
@@ -487,7 +491,7 @@ Before each commit:
 ./scripts/check-repo-clean.sh
 ```
 
-It fails on binaries, archives, disk images, symlinks, submodules, QNX SDP headers, secrets, personal paths and files over 1 MiB. The QNX SDP license does not allow redistributing its files.
+It fails on binaries other than the Gradle wrapper and the screenshots in `docs/img/`, and on archives, disk images, symlinks, submodules, QNX SDP headers, secrets, personal paths and files over 1 MiB. The QNX SDP license does not allow redistributing its files.
 
 ## License
 
