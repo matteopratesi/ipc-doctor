@@ -198,6 +198,7 @@ m=IPCD-<nonce>; echo "$m B threads" || exit 1; timeout <r> pidin -v -F "%a %b %N
 - `%60B`: Blocked is 28 characters wide by default, and `pidin -v` cuts SEND and REPLY values to it: with an 8-digit pid a REPLY on `config-srv` in the demos fills it, and a value that fills the column may be cut. At 60 the same value fits with a process name of up to 41 characters. Up to 80 `pidin` pads every line to the header, one character more after a 9-digit pid, but a MUTEX line of `-v`, which it writes whole: a shorter line lost its end. A MUTEX value of `-v` ends with its count: without it, it may have lost its end. From 88 the header stops at 155 characters, shorter than a line with a long value.
 - Only constants, the nonce and `<r>` make the command: no value given by the user is part of it. A destination, `-p`, `-i` and `-o` are arguments of `ssh` of their own.
 - The empty `echo` keeps a last line without a line end apart from the marker. `|| exit 1`: once the session is gone the `echo` fails, and the remote shell starts no other `pidin`.
+- The sample also sees the session that runs it. On the target of the demos, the `sshd-session` thread that carries the output of `pidin` is often in REPLY on `io-sock` or on `pipe`, an open wait. `pidin -v` may also show it in REPLY without a value: that wait stays open, its target unknown, with a warning that quotes the row instead of the empty value. That quote is cut to 80 bytes, with `?` for each byte outside printable ASCII.
 
 | Status of a `pidin` | Section |
 |---|---|
