@@ -145,14 +145,17 @@ class WatchServerTest {
     }
 
     @Test
-    fun ninthStream() {
+    fun streamPastTheLimit() {
+        // Chrome and Firefox open at most six connections to a host: two stay for the files of the
+        // page and for the polls of the tabs past the limit.
+        assertTrue(EventStream.MAX_STREAMS + 2 <= BROWSER_CONNECTIONS)
         val server = start(HEARTBEAT_MS)
         val streams = List(EventStream.MAX_STREAMS) { Stream(server.port) }
         try {
             streams.forEach { assertEquals(OK, it.response.status) }
-            Stream(server.port).use { ninth ->
-                assertEquals(EventStream.UNAVAILABLE, ninth.response.status)
-                assertSecurityHeaders(ninth.response, "503")
+            Stream(server.port).use { past ->
+                assertEquals(EventStream.UNAVAILABLE, past.response.status)
+                assertSecurityHeaders(past.response, "503")
             }
             assertEquals(OK, get(server.port, "/api/state").status)
             streams.first().close()
@@ -368,6 +371,7 @@ class WatchServerTest {
 
     private companion object {
         const val OK = 200
+        const val BROWSER_CONNECTIONS = 6
         const val BAD_REQUEST = 400
         const val FORBIDDEN = 403
         const val NOT_FOUND = 404

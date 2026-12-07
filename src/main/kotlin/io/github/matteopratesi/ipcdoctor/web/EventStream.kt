@@ -63,7 +63,9 @@ internal class EventStream(private val hub: StateHub, private val heartbeatMs: L
     }
 
     companion object {
-        const val MAX_STREAMS = 8
+        // A browser opens at most six connections to a host, and each stream keeps one: with four,
+        // the page of a fifth tab still loads and polls, and so do its files.
+        const val MAX_STREAMS = 4
         const val HEARTBEAT_MS = 15_000L
         const val UNAVAILABLE = 503
         private const val OK = 200
