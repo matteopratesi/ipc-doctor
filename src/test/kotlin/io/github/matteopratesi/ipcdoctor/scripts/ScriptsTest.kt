@@ -7,6 +7,7 @@ import java.nio.file.Path
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.test.fail
 import org.junit.jupiter.api.io.TempDir
 
@@ -19,6 +20,18 @@ class ScriptsTest {
         // With CDPATH exported, cd of a path that starts with neither / nor . prints the directory it finds.
         val exit = bash(ROOT, mapOf("CDPATH" to "."), "-c", ". scripts/env.sh && printf %s \"\$IPCD_ROOT\"")
         assertEquals(Exit(0, ROOT.toRealPath().toString(), ""), exit)
+    }
+
+    @Test
+    fun failedBuild() {
+        // make exits with 2 when the build fails, and 2 is the status of usage errors in the scripts.
+        val bin = Files.createDirectory(dir.resolve("bin"))
+        Files.writeString(bin.resolve("make"), "#!/bin/sh\nexit 2\n")
+        assertTrue(bin.resolve("make").toFile().setExecutable(true))
+        val qnxEnv = Files.createFile(dir.resolve("qnxsdp-env.sh"))
+        val path = "$bin${File.pathSeparator}${System.getenv("PATH")}"
+        val exit = bash(dir, mapOf("PATH" to path, "QNX_ENV" to "$qnxEnv"), "${SCRIPTS.resolve("build-demo.sh")}")
+        assertEquals(Exit(1, "", ""), exit)
     }
 
     // Output and errors go to files: the wait has a bound and needs no reader.
