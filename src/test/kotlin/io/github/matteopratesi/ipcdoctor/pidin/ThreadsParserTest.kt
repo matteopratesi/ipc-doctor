@@ -277,6 +277,16 @@ class ThreadsParserTest {
     }
 
     @Test
+    fun longHeaderAndItsCopies() {
+        // A header padded to the longest line, then copies of it with and without spaces at the end.
+        val long = HEADER.trimEnd(' ').padEnd(PidinText.MAX_LINE_LENGTH)
+        val parsed = parse(text(listOf(long, PROCNTO, HEADER.trimEnd(' '), HEADER + " ".repeat(10), SAMPLE[2])))
+        assertEquals(SourceStatus.OK, parsed.status)
+        assertEquals(emptyList(), parsed.warnings)
+        assertEquals(2, parsed.rows)
+    }
+
+    @Test
     fun utf8NamesKeepTheColumns() {
         // One char per byte, as the files are read. "à" is C3 A0: A0 is a no-break space in ISO-8859-1.
         val parsed = parse(

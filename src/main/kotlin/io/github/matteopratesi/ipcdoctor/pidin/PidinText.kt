@@ -111,7 +111,11 @@ object PidinText {
         } else if (found == null) {
             warnings.add(first, "unexpected header")
         }
-        return found?.let { h -> PidinBody(h, lines.asSequence().filterNot { copy(it, h) }) }
+        return found?.let { h ->
+            // Trimmed once, not for each line: a header can be as long as a line.
+            val trimmed = h.text.trimEnd(' ')
+            PidinBody(h, lines.asSequence().filterNot { copy(it, trimmed) })
+        }
     }
 
     /**
@@ -171,8 +175,8 @@ object PidinText {
         else -> "all $dropped data rows discarded"
     }
 
-    private fun copy(line: Line, header: Line): Boolean =
-        line.text.length <= MAX_LINE_LENGTH && line.text.trimEnd(' ') == header.text.trimEnd(' ')
+    private fun copy(line: Line, trimmedHeader: String): Boolean =
+        line.text.length <= MAX_LINE_LENGTH && line.text.trimEnd(' ') == trimmedHeader
 }
 
 /** The named group [name] as an Int; null if the group did not match or the number does not fit. */
