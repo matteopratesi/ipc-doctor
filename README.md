@@ -242,7 +242,7 @@ Why:
 
 If a server of a cycle has threads out of the blocking waits, "Why" names them, and its last line points to the limits of the model instead.
 
-Without a confirmed cycle the text starts with `OK: no deadlock in <n> sample(s)` and lists the blocking waits, each with the reason it is open. Each list shows at most 20 threads, then a count; the JSON report has them all. Names from the target are printed with `?` for each character outside printable ASCII.
+Without a confirmed cycle the text starts with `OK: no deadlock in <n> sample(s)` and lists the blocking waits, each with the reason it is open. Each list shows at most 20 threads, then a count; the JSON report has them all. In the text, names from the target are printed with `?` for each character outside printable ASCII; the JSON report has them as the snapshot does.
 
 The JSON report, `--format json`:
 
