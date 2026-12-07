@@ -316,7 +316,11 @@
     const key = all ? 'all ' + graph.layout.all : 'active ' + graph.layout.active;
     // Before the first sample there is no graph at all.
     const empty = !all && nodes.length === 0 && graph.nodes.length > 0;
-    const text = key + ' ' + empty + ' ' + JSON.stringify([nodes, edges]);
+    // Each view places a node with its own position: that of the other view does not count. In the
+    // view of every process the shelves follow the pids of the idle processes too.
+    const unused = all ? 'at' : 'atAll';
+    const placed = nodes.map((node) => Object.assign({}, node, { [unused]: undefined }));
+    const text = key + ' ' + empty + ' ' + JSON.stringify([placed, edges]);
     if (text === shown.graph) {
       return;
     }
