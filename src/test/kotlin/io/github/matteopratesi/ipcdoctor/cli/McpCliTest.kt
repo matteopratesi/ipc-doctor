@@ -205,6 +205,23 @@ class McpCliTest {
     }
 
     @Test
+    fun sampleThatTimesOut() {
+        // The limit of the check leaves room for the timeout of the sample: the client gets its cause.
+        val hold = script(dir.resolve("hold"), "exec sleep 4242")
+        running(listOf("--ssh-command", "$hold", "--samples", "1", "--timeout", "5")).use { mcp ->
+            mcp.send(INIT, CALL)
+            mcp.next()
+            val result = mcp.next().result()
+            assertEquals("ERROR: hold timed out (--timeout 5)", result.text().lines().first())
+            assertEquals(JsonPrimitive(true), result["isError"])
+            mcp.send(PING)
+            assertEquals(JsonPrimitive(9), mcp.next()["id"])
+            assertEquals(0, mcp.end())
+            assertEquals("", mcp.err())
+        }
+    }
+
+    @Test
     fun noChildAfterTheHookBetweenCalls() {
         // No check in progress when the JVM shuts down: its result is in, so the next call finds
         // the place of the check free, and must start no child all the same.

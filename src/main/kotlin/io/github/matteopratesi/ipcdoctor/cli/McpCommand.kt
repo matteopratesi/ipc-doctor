@@ -133,14 +133,20 @@ internal class McpCommand(private val out: PrintStream, private val host: Host) 
     }
 
     // The longest a check runs: [timeout] for each sample, or each directory of --from, and the
-    // pauses between the samples.
+    // pauses between the samples. With a target, a margin more: the timeout of a sample starts later
+    // than the limit of the check, and its child is stopped after that timeout. Without the margin a
+    // sample that timed out lost its cause to the limit of the check.
     private fun checkNanos(timeout: Long): Long {
         if (from.isNotEmpty()) return from.size * timeout
-        return sampleCount * timeout + (sampleCount - 1) * TimeUnit.MILLISECONDS.toNanos(interval)
+        return sampleCount * timeout + (sampleCount - 1) * TimeUnit.MILLISECONDS.toNanos(interval) + STOP_MARGIN_NANOS
     }
 
     private companion object {
         const val TITLE = "IPC Doctor"
+
+        // Longer than the waits of ProcessTransport to stop a child, which are private: SIGTERM,
+        // SIGKILL and the two readers.
+        val STOP_MARGIN_NANOS: Long = TimeUnit.SECONDS.toNanos(10)
     }
 }
 
