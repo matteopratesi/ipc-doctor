@@ -34,6 +34,16 @@ class ScriptsTest {
         assertEquals(Exit(1, "", ""), exit)
     }
 
+    @Test
+    fun repoCleanWithoutItsTools() {
+        // Without file or grep the checks found nothing, and the script said ok.
+        val bin = Files.createDirectory(dir.resolve("bin"))
+        val script = "${SCRIPTS.resolve("check-repo-clean.sh")}"
+        assertEquals(Exit(1, "", "check-repo-clean: file not found in PATH\n"), bash(ROOT, mapOf("PATH" to "$bin"), script, "HEAD"))
+        Files.createSymbolicLink(bin.resolve("file"), onPath("file"))
+        assertEquals(Exit(1, "", "check-repo-clean: grep not found in PATH\n"), bash(ROOT, mapOf("PATH" to "$bin"), script, "HEAD"))
+    }
+
     // Output and errors go to files: the wait has a bound and needs no reader.
     private fun bash(cwd: Path, env: Map<String, String>, vararg args: String): Exit {
         val out = dir.resolve("out.txt")
