@@ -217,8 +217,26 @@ class SnapshotBuilderTest {
         Files.createSymbolicLink(capture.resolve(CaptureDir.CHANNELS), target)
         Files.createSymbolicLink(capture.resolve(CaptureDir.FDS), dir.resolve("nowhere.txt"))
         val snapshot = SnapshotBuilder.build(CaptureDir.read(capture))
-        assertEquals(Sources(OK, OK, ERROR), snapshot.sources)
-        assertEquals(listOf("fds.txt: broken symbolic link"), snapshot.warnings)
+        assertEquals(Sources(OK, ERROR, ERROR), snapshot.sources)
+        assertEquals(listOf("channels.txt: is a symbolic link", "fds.txt: is a symbolic link"), snapshot.warnings)
+    }
+
+    @Test
+    fun linkToAnotherFile(@TempDir dir: Path) {
+        // The first line of a file that is not pidin output would be quoted in the warning.
+        val capture = Files.createDirectory(dir.resolve("capture"))
+        write(capture, CaptureDir.THREADS, listOf(THREADS_HEADER, thread(1, "procnto-smp-instr")))
+        val secret = write(dir, "secret.txt", listOf("SECRET=7f3a"))
+        Files.createSymbolicLink(capture.resolve(CaptureDir.FDS), secret)
+        val snapshot = SnapshotBuilder.build(CaptureDir.read(capture))
+        assertEquals(Sources(OK, MISSING, ERROR), snapshot.sources)
+        assertEquals(listOf("fds.txt: is a symbolic link"), snapshot.warnings)
+
+        Files.delete(capture.resolve(CaptureDir.THREADS))
+        Files.createSymbolicLink(capture.resolve(CaptureDir.THREADS_VERBOSE), secret)
+        val raw = CaptureDir.read(capture)
+        assertTrue(raw.threadsVerbose)
+        assertEquals(RawSource.Failed("is a symbolic link"), raw.threads)
     }
 
     @Test

@@ -187,7 +187,7 @@ With `-v` the Blocked column also names the server and the connection. `pidin -v
 
 A line that cannot be read is left out and makes its file `partial`, as does a line that repeats a thread, a chid or an fd already read: the first one is kept. Each warning also goes to standard error as `ipcdoctor: warning: <text>`. A warning about a line reads `<file>:<line>: <message>: '<quote>'`. The quote is the line, or the Blocked value for a warning about it unless the value is empty, cut to 80 bytes, with `?` for each byte outside printable ASCII.
 
-Without a readable thread list nothing is printed on standard output. A missing or unreadable `channels.txt` or `fds.txt` only shows in `sources` and `warnings`.
+Without a readable thread list nothing is printed on standard output. A missing or unreadable `channels.txt` or `fds.txt` only shows in `sources` and `warnings`. A file of the directory that is a symbolic link is not read, as it could point to any file of the user: it is an `error`, with the warning `<file>: is a symbolic link`. The directory itself may be a link.
 
 Exit status: 0 the JSON was printed, with or without warnings, or the help asked for with `--help`; 2 any error, such as a usage error, no readable thread list, a failed write to standard output, or no memory left. 1 is reserved for the `check` command: deadlock found.
 
