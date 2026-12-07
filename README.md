@@ -425,7 +425,7 @@ ssh -o BatchMode=yes [-p <port>] [-i <file>] [-o <option>]... -o UpdateHostKeys=
 - Each `-o` goes to `ssh` as it is, one argument. No value of the user is part of the command run on the target.
 - `--ssh-command` is an executable, not a command line: it is not split on spaces, and it gets the command for the target as its only argument. The tool adds no option to it: the script and `~/.ssh/config` decide what the session carries.
 - The destination cannot start with `-` or have spaces of any kind, U+00A0 included, or control characters. It and the values of `-i`, `-o` and `--ssh-command` must be text in the charset of the locale, ASCII with `LC_ALL=C`: otherwise `ssh` would get other bytes. Such a value is a usage error.
-- These options reach only the `ssh` that the tool starts. With `ProxyJump`, in `~/.ssh/config` or as `-o`, that `ssh` starts another one for the jump host, which gets none of them and follows `~/.ssh/config` alone: run from a terminal, it can ask there for a passphrase or about a host key unless `BatchMode yes` is set for the jump host, and it can add keys to `known_hosts`.
+- These options reach only the `ssh` that the tool starts. With `ProxyJump`, in `~/.ssh/config` or as `-o`, that `ssh` starts another one for the jump host, which gets none of them: run from a terminal, it can ask there for a passphrase or about a host key unless `BatchMode yes` is set for the jump host in the ssh configuration, and it can add keys to `known_hosts`.
 
 ## Limits
 
