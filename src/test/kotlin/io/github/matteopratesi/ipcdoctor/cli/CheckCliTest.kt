@@ -2,6 +2,7 @@
 package io.github.matteopratesi.ipcdoctor.cli
 
 import io.github.matteopratesi.ipcdoctor.collect.RemoteScript
+import io.github.matteopratesi.ipcdoctor.collect.SshCommand
 import io.github.matteopratesi.ipcdoctor.graph.Report
 import io.github.matteopratesi.ipcdoctor.graph.Verdict
 import io.github.matteopratesi.ipcdoctor.graph.reportJson
@@ -416,13 +417,12 @@ class CheckCliTest {
     fun directToTheTarget(@TempDir dir: Path) {
         val direct = Host(sshProgram = "${fakeSsh(dir)}", pause = { pauses += it }, onShutdown = { hooks += it })
         // Arguments split on spaces: the check command line, and what ssh gets before the remote command.
+        val session = SshCommand.SESSION_OPTIONS.joinToString(" ") { "-o $it" }
         val cases = mapOf(
-            "qnx-target" to "-o BatchMode=yes -o UpdateHostKeys=no -- qnx-target",
+            "qnx-target" to "-o BatchMode=yes $session -- qnx-target",
             "-p 2222 -i /nonexistent/key -o ConnectTimeout=5 -o Port=22 root@qnx-target" to
-                "-o BatchMode=yes -p 2222 -i /nonexistent/key -o ConnectTimeout=5 -o Port=22 " +
-                "-o UpdateHostKeys=no -- root@qnx-target",
-            "-oConnectTimeout=5 qnx-target" to
-                "-o BatchMode=yes -o ConnectTimeout=5 -o UpdateHostKeys=no -- qnx-target",
+                "-o BatchMode=yes -p 2222 -i /nonexistent/key -o ConnectTimeout=5 -o Port=22 $session -- root@qnx-target",
+            "-oConnectTimeout=5 qnx-target" to "-o BatchMode=yes -o ConnectTimeout=5 $session -- qnx-target",
         )
         val refused = "ipcdoctor: ssh exited with status 255: ssh: connect to host qnx-target: fake\n"
         for ((args, expected) in cases) {

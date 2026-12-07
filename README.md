@@ -415,12 +415,13 @@ Exit status:
 With a destination the tool runs the `ssh` found in `PATH`:
 
 ```text
-ssh -o BatchMode=yes [-p <port>] [-i <file>] [-o <option>]... -o UpdateHostKeys=no -- <destination> <command>
+ssh -o BatchMode=yes [-p <port>] [-i <file>] [-o <option>]... -o UpdateHostKeys=no -o ForwardAgent=no -o ForwardX11=no -o ClearAllForwardings=yes -o ControlMaster=no -o RemoteCommand=none -o RequestTTY=no -- <destination> <command>
 ```
 
 - `BatchMode=yes` comes first and cannot be changed, as `ssh` keeps the first value of an option: `ssh` never asks for a password or a passphrase.
 - An unknown host makes `ssh` fail, and the check exits 2 with its message. The tool never passes `StrictHostKeyChecking`. `-o StrictHostKeyChecking=accept-new` is a choice of the user: `ssh` then adds the host to its `known_hosts`.
 - `UpdateHostKeys=no` keeps `ssh` from adding keys of a known host to `known_hosts`. It comes after the options of the user, who can change it.
+- `ForwardAgent=no`, `ForwardX11=no`, `ClearAllForwardings=yes`, `ControlMaster=no`, `RemoteCommand=none` and `RequestTTY=no` keep the session to the command alone: no agent, X11 or port forwarding, and no remote command or terminal from `~/.ssh/config`, whose values do not change them. They come after the options of the user, who can change them. `ssh` does not open a control master, but uses one that is already open; `-o ControlMaster=auto` lets it open one.
 - Each `-o` goes to `ssh` as it is, one argument. No value of the user is part of the command run on the target.
 - `--ssh-command` is an executable, not a command line: it is not split on spaces, and it gets the command for the target as its only argument. The tool adds no option to it: the script and `~/.ssh/config` decide what the session carries.
 - The destination cannot start with `-` or have spaces of any kind, U+00A0 included, or control characters. It and the values of `-i`, `-o` and `--ssh-command` must be text in the charset of the locale, ASCII with `LC_ALL=C`: otherwise `ssh` would get other bytes. Such a value is a usage error.
